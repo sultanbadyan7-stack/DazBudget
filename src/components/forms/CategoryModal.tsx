@@ -53,13 +53,13 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title={editingItem ? 'تعديل تصنيف' : 'إضافة تصنيف'}
-      maxWidthClass="sm:max-w-[420px]"
+      maxWidthClass="md:max-w-[440px]"
       initialFocusRef={nameRef}
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <div>
-          <label htmlFor="cat-name" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            الاسم <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="cat-name" className="block text-[13px] font-medium text-text mb-2">
+            الاسم <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={nameRef}
@@ -69,31 +69,31 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
             onChange={(e) => setName(e.target.value)}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'cat-name-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] bg-white border rounded-[4px] focus:outline-none focus:border-[#1F4E79] ${
-              error ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] bg-card border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              error ? 'border-expense' : 'border-border'
             }`}
             placeholder="مثال: تعليم"
           />
           {error && (
-            <p id="cat-name-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="cat-name-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {error}
             </p>
           )}
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#D9DEE3]">
+        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-border">
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 py-2.5 text-[15px] font-medium text-primary-on-strong bg-primary-strong rounded-full hover:opacity-90 active:scale-[0.98] transition-all whitespace-nowrap"
+          >
+            حفظ
+          </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#1F4E79] bg-white border border-[#1F4E79] rounded-[4px] hover:bg-[#EBF2F7] transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-5 py-2.5 text-[15px] font-medium text-text-secondary hover:text-text hover:bg-background rounded-full active:scale-[0.98] transition-all whitespace-nowrap"
           >
             إلغاء
-          </button>
-          <button
-            type="submit"
-            className="min-h-[44px] px-5 py-2 text-[14px] font-medium text-white bg-[#1F4E79] border border-[#1F4E79] rounded-[4px] hover:bg-[#173B5C] transition-colors whitespace-nowrap"
-          >
-            حفظ
           </button>
         </div>
       </form>

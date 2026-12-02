@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CategoryModal } from './components/forms/CategoryModal';
 import { InstallmentModal } from './components/forms/InstallmentModal';
 import { SubscriptionModal } from './components/forms/SubscriptionModal';
@@ -11,21 +11,33 @@ import { SettingsPage } from './components/pages/SettingsPage';
 import { SubscriptionsPage } from './components/pages/SubscriptionsPage';
 import { TransactionsPage } from './components/pages/TransactionsPage';
 import { ConfirmDeleteModal } from './components/ui/ConfirmDeleteModal';
+import { IconSlot } from './components/ui/IconSlot';
+import { Logo } from './components/ui/Logo';
+import { ErrorState, LoadingState } from './components/ui/StateViews';
+import { ToastContainer, ToastItem, ToastTone } from './components/ui/ToastContainer';
 import {
   AppSettings,
   AppState,
-  BannerMessage,
   BillingCycle,
   Category,
   Installment,
   PageId,
   Subscription,
   SubscriptionStatus,
+  ThemeMode,
   Transaction,
   TransactionType,
 } from './types';
-import { addMonthsISO, addYearsISO, generateId, getTodayISO } from './utils/formatters';
+import {
+  addMonthsISO,
+  addYearsISO,
+  generateId,
+  getMonthKey,
+  getTodayISO,
+} from './utils/formatters';
 import { loadStateFromStorage, saveStateToStorage } from './utils/storage';
+
+const SIDEBAR_STORAGE_KEY = 'budget_sidebar_collapsed_v1';
 
 const NAV_ITEMS: { id: PageId; label: string }[] = [
   { id: 'dashboard', label: 'لوحة المعلومات' },
@@ -48,11 +60,31 @@ export default function App() {
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [appState, setAppState] = useState<AppState | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
-  const [banner, setBanner] = useState<BannerMessage | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
-  // Responsive menus
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Persistent selected month across views
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getMonthKey(getTodayISO()));
+
+  // Sidebar collapse state persisted in localStorage (desktop)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  // Tablet overlay drawer & Mobile "More" bottom sheet
   const [tabletDrawerOpen, setTabletDrawerOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  // Toasts
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastPausedRef = useRef(false);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
 
   // Form modals
   const [txModal, setTxModal] = useState<{
@@ -78,48 +110,101 @@ export default function App() {
 
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
-  const bannerTimerRef = useRef<number | null>(null);
-
-  const loadData = () => {
+  const loadData = useCallback(() => {
+    setIsLoading(true);
     const res = loadStateFromStorage();
     if (res.ok && res.data) {
       setAppState(res.data);
       setStorageError(null);
     } else {
-      setStorageError(res.error ?? 'فشل القراءة من التخزين المحلي');
+      setStorageError(res.error ?? 'تعذّر تحميل البيانات');
     }
-  };
+    setIsLoading(false);
+  }, []);
 
   useEffect(() => {
     loadData();
+    const timersMap = toastTimersRef.current;
     return () => {
-      if (bannerTimerRef.current) {
-        window.clearTimeout(bannerTimerRef.current);
-      }
+      timersMap.forEach((timerId) => window.clearTimeout(timerId));
+      timersMap.clear();
+    };
+  }, [loadData]);
+
+  // Sync theme class on <html>
+  const currentTheme: ThemeMode = appState?.settings.theme === 'dark' ? 'dark' : 'light';
+  useEffect(() => {
+    const root = document.documentElement;
+    if (currentTheme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [currentTheme]);
+
+  // Online / Offline indicator
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  // Close menus on Escape
+  // Close tablet drawer or mobile more sheet on Escape
   useEffect(() => {
-    if (!mobileMenuOpen && !tabletDrawerOpen) return;
+    if (!tabletDrawerOpen && !mobileMoreOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
         setTabletDrawerOpen(false);
+        setMobileMoreOpen(false);
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileMenuOpen, tabletDrawerOpen]);
+  }, [tabletDrawerOpen, mobileMoreOpen]);
 
-  const showBanner = (type: 'success' | 'error', text: string) => {
-    setBanner({ type, text });
-    if (bannerTimerRef.current) {
-      window.clearTimeout(bannerTimerRef.current);
+  const dismissToast = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing) {
+      window.clearTimeout(existing);
+      toastTimersRef.current.delete(id);
     }
-    bannerTimerRef.current = window.setTimeout(() => {
-      setBanner(null);
-    }, 3500);
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (tone: ToastTone, text: string) => {
+      const id = generateId('toast');
+      const duration = tone === 'warning' || tone === 'error' ? 8000 : 4000;
+      setToasts((prev) => [{ id, tone, text }, ...prev].slice(0, 3));
+      const timerId = window.setTimeout(() => {
+        if (!toastPausedRef.current) {
+          dismissToast(id);
+        } else {
+          // Retry briefly after unpause
+          const retryId = window.setTimeout(() => dismissToast(id), 2500);
+          toastTimersRef.current.set(id, retryId);
+        }
+      }, duration);
+      toastTimersRef.current.set(id, timerId);
+    },
+    [dismissToast]
+  );
+
+  const toggleDesktopSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage failure for UI pref
+      }
+      return next;
+    });
   };
 
   const commitState = (updater: (prev: AppState) => AppState, successText?: string) => {
@@ -128,22 +213,33 @@ export default function App() {
       const next = updater(prev);
       const ok = saveStateToStorage(next);
       if (!ok) {
-        setStorageError('فشل حفظ البيانات في التخزين المحلي.');
+        pushToast('error', 'فشل حفظ البيانات في التخزين المحلي');
       } else if (successText) {
-        showBanner('success', successText);
+        pushToast('success', successText);
       }
       return next;
     });
   };
 
+  const handleToggleTheme = () => {
+    if (!appState) return;
+    const nextTheme: ThemeMode = currentTheme === 'dark' ? 'light' : 'dark';
+    commitState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        theme: nextTheme,
+      },
+    }));
+  };
+
   const navigateTo = (page: PageId) => {
     setActivePage(page);
-    setMobileMenuOpen(false);
     setTabletDrawerOpen(false);
+    setMobileMoreOpen(false);
     window.scrollTo({ top: 0 });
   };
 
-  // Transaction Handlers
   const handleSaveTransaction = (data: {
     id?: string;
     type: TransactionType;
@@ -162,6 +258,7 @@ export default function App() {
               tx.id === data.id
                 ? {
                     ...tx,
+                    type: data.type,
                     amount: data.amount,
                     date: data.date,
                     categoryId: data.categoryId,
@@ -185,12 +282,11 @@ export default function App() {
           transactions: [created, ...prev.transactions],
         };
       },
-      data.id ? 'تم تحديث العملية بنجاح' : 'تمت إضافة العملية بنجاح'
+      'تم حفظ العملية'
     );
     setTxModal((prev) => ({ ...prev, open: false, editing: null }));
   };
 
-  // Installment Handlers
   const handleSaveInstallment = (data: {
     id?: string;
     name: string;
@@ -250,7 +346,7 @@ export default function App() {
           installments: [newInst, ...prev.installments],
         };
       },
-      data.id ? 'تم تحديث القسط بنجاح' : 'تمت إضافة القسط بنجاح'
+      data.id ? 'تم تحديث القسط' : 'تم حفظ القسط'
     );
     setInstModal({ open: false, editing: null });
   };
@@ -289,10 +385,9 @@ export default function App() {
         installments: updatedInstallments,
         transactions: [expenseTx, ...prev.transactions],
       };
-    }, 'تم تعليم الدفعة كمدفوعة وخصمها من الرصيد');
+    }, 'تم تعليم الدفعة كمدفوعة');
   };
 
-  // Subscription Handlers
   const handleSaveSubscription = (data: {
     id?: string;
     name: string;
@@ -324,7 +419,7 @@ export default function App() {
           subscriptions: [created, ...prev.subscriptions],
         };
       },
-      data.id ? 'تم تحديث الاشتراك بنجاح' : 'تمت إضافة الاشتراك بنجاح'
+      data.id ? 'تم تحديث الاشتراك' : 'تم حفظ الاشتراك'
     );
     setSubModal({ open: false, editing: null });
   };
@@ -355,10 +450,9 @@ export default function App() {
         ),
         transactions: [expenseTx, ...prev.transactions],
       };
-    }, 'تم تسجيل دفع الاشتراك وتحديث موعد الاستحقاق القادم');
+    }, 'تم تسجيل دفع الاشتراك');
   };
 
-  // Category Handlers
   const handleSaveCategory = (data: { id?: string; name: string }) => {
     commitState(
       (prev) => {
@@ -380,12 +474,11 @@ export default function App() {
           categories: [...prev.categories, created],
         };
       },
-      data.id ? 'تم تحديث التصنيف بنجاح' : 'تمت إضافة التصنيف بنجاح'
+      data.id ? 'تم تحديث التصنيف' : 'تم حفظ التصنيف'
     );
     setCatModal({ open: false, editing: null });
   };
 
-  // Confirm Delete Handler
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
 
@@ -440,8 +533,6 @@ export default function App() {
     }));
   };
 
-  const currentNavLabel = NAV_ITEMS.find((n) => n.id === activePage)?.label ?? 'لوحة المعلومات';
-
   const getDeleteDialogInfo = (): { name: string; extra?: string } => {
     if (!deleteTarget) return { name: '' };
     if (deleteTarget.kind === 'transaction') {
@@ -469,278 +560,327 @@ export default function App() {
 
   const deleteDialogInfo = getDeleteDialogInfo();
 
+  const renderSidebarNav = (collapsed: boolean, onSelect?: () => void) => (
+    <nav className="flex-1 py-2 space-y-1.5 overflow-y-auto" aria-label="التنقل الرئيسي">
+      {NAV_ITEMS.map((item) => {
+        const isActive = activePage === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              navigateTo(item.id);
+              onSelect?.();
+            }}
+            aria-current={isActive ? 'page' : undefined}
+            aria-label={item.label}
+            title={collapsed ? item.label : undefined}
+            className={`w-full min-h-[44px] flex items-center ${
+              collapsed ? 'justify-center px-2' : 'justify-start gap-3 px-3.5'
+            } py-2.5 text-start text-[15px] rounded-full transition-colors whitespace-nowrap ${
+              isActive
+                ? 'bg-primary-soft text-primary-strong font-semibold'
+                : 'text-text font-normal hover:bg-background'
+            }`}
+          >
+            <IconSlot
+              name={`nav-${item.id}`}
+              size={20}
+              tone={isActive ? 'primary' : 'neutral'}
+            />
+            {!collapsed && <span className="truncate">{item.label}</span>}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen bg-[#FAFAF7] text-[#1F2933] flex flex-col lg:flex-row">
-      {/* Desktop Fixed Right Sidebar (240px) */}
-      <aside
-        aria-label="التنقل الرئيسي"
-        className="hidden lg:flex lg:flex-col lg:w-[240px] lg:shrink-0 bg-white border-l border-[#D9DEE3] lg:sticky lg:top-0 lg:h-screen"
-      >
-        <div className="px-6 py-5 border-b border-[#D9DEE3]">
-          <span className="text-[18px] font-bold text-[#1F2933] whitespace-nowrap">
-            المصاريف الشخصية
-          </span>
-        </div>
-        <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const isActive = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTo(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-[44px] px-4 py-2.5 text-right text-[16px] rounded-[4px] transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-[#EBF2F7] text-[#1F4E79] font-bold border-r-[4px] border-[#1F4E79]'
-                    : 'text-[#1F2933] font-normal hover:bg-[#FAFAF7]'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
-
-      {/* Mobile & Tablet Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 bg-white border-b border-[#D9DEE3] px-4 sm:px-6 h-[56px] flex items-center justify-between gap-4">
-        <span className="text-[18px] font-bold text-[#1F2933] truncate">{currentNavLabel}</span>
-        <button
-          type="button"
-          onClick={() => {
-            if (window.innerWidth < 640) {
-              setMobileMenuOpen(true);
-            } else {
-              setTabletDrawerOpen(true);
-            }
-          }}
-          className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#1F4E79] bg-white border border-[#1F4E79] rounded-[4px] hover:bg-[#EBF2F7] transition-colors whitespace-nowrap shrink-0"
-        >
-          القائمة
-        </button>
-      </header>
-
-      {/* Mobile Full-Screen Menu */}
-      {mobileMenuOpen && (
+    <div className="min-h-screen bg-background text-text flex flex-col">
+      {/* Offline Top Amber Bar */}
+      {!isOnline && (
         <div
-          className="fixed inset-0 z-50 bg-white flex flex-col sm:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="قائمة الصفحات"
+          role="status"
+          className="w-full bg-warning-soft border-b border-warning/30 text-warning-text text-[13px] font-medium py-2 px-4 flex items-center justify-center gap-2"
         >
-          <div className="h-[56px] px-4 border-b border-[#D9DEE3] flex items-center justify-between">
-            <span className="text-[18px] font-bold text-[#1F2933]">القائمة</span>
+          <IconSlot name="offline" size={20} />
+          <span>لا يوجد اتصال بالإنترنت</span>
+        </div>
+      )}
+
+      <div className="flex-1 flex">
+        {/* DESKTOP (>= 1024px): Right-side collapsible sidebar, open by default */}
+        <aside
+          aria-label="الشريط الجانبي"
+          className={`hidden lg:flex lg:flex-col shrink-0 bg-card border-e border-border sticky top-0 h-screen transition-[width] duration-200 p-3 ${
+            sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
+          }`}
+        >
+          {/* Top: 36px logo + app name ("رصيدي", bold 18px) + collapse button */}
+          <div
+            className={`flex items-center ${
+              sidebarCollapsed ? 'flex-col gap-2 py-2' : 'justify-between gap-2 px-2 py-2'
+            }`}
+          >
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#1F4E79] hover:bg-[#EBF2F7] rounded-[4px]"
+              onClick={() => navigateTo('dashboard')}
+              aria-label="العودة إلى لوحة المعلومات"
+              className="inline-flex items-center gap-3 text-start rounded-[12px] p-1 hover:opacity-85 transition-opacity min-w-0"
             >
-              إغلاق
+              <Logo size={36} decorative={!sidebarCollapsed} />
+              {!sidebarCollapsed && (
+                <span className="text-[18px] font-bold text-text truncate">رصيدي</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleDesktopSidebar}
+              aria-label={sidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
+              title={sidebarCollapsed ? 'توسيع القائمة' : 'طي القائمة'}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full text-text-secondary hover:text-primary-strong hover:bg-primary-soft active:scale-95 transition-all shrink-0"
+            >
+              <IconSlot name={sidebarCollapsed ? 'sidebar-expand' : 'sidebar-collapse'} size={20} />
             </button>
           </div>
-          <nav className="flex-1 overflow-y-auto p-4 space-y-2">
-            {NAV_ITEMS.map((item) => {
-              const isActive = activePage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigateTo(item.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`w-full min-h-[48px] px-4 py-3 text-right text-[16px] rounded-[4px] border transition-colors ${
-                    isActive
-                      ? 'bg-[#EBF2F7] text-[#1F4E79] font-bold border-[#1F4E79]'
-                      : 'bg-white text-[#1F2933] border-[#D9DEE3] hover:bg-[#FAFAF7]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      )}
 
-      {/* Tablet Right-Side Drawer */}
-      {tabletDrawerOpen && (
-        <div
-          className="fixed inset-0 z-50 hidden sm:flex lg:hidden justify-start bg-[#1F2933]/35"
-          role="dialog"
-          aria-modal="true"
-          aria-label="قائمة الصفحات"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setTabletDrawerOpen(false);
-            }
-          }}
+          {/* Light divider and 24px gap */}
+          <div className="border-t border-border mt-3 mb-6" />
+
+          {renderSidebarNav(sidebarCollapsed)}
+        </aside>
+
+        {/* TABLET (768px - 1023px): Collapsed rail by default; opens as overlay with light dim backdrop */}
+        <aside
+          aria-label="الشريط الجانبي للتابلت"
+          className="hidden md:flex lg:hidden flex-col shrink-0 w-[76px] bg-card border-e border-border sticky top-0 h-screen p-3"
         >
-          <div className="w-[260px] h-full bg-white border-l border-[#D9DEE3] shadow-[0_12px_32px_rgba(31,41,51,0.14)] flex flex-col">
-            <div className="h-[56px] px-4 border-b border-[#D9DEE3] flex items-center justify-between">
-              <span className="text-[18px] font-bold text-[#1F2933]">القائمة</span>
-              <button
-                type="button"
-                onClick={() => setTabletDrawerOpen(false)}
-                className="min-h-[44px] px-3 py-2 text-[14px] font-medium text-[#1F4E79] hover:bg-[#EBF2F7] rounded-[4px]"
-              >
-                إغلاق
-              </button>
-            </div>
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const isActive = activePage === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigateTo(item.id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`w-full min-h-[44px] px-4 py-2.5 text-right text-[16px] rounded-[4px] transition-colors ${
-                      isActive
-                        ? 'bg-[#EBF2F7] text-[#1F4E79] font-bold border-r-[4px] border-[#1F4E79]'
-                        : 'text-[#1F2933] hover:bg-[#FAFAF7]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </nav>
+          <div className="flex flex-col items-center gap-2 py-2">
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard')}
+              aria-label="العودة إلى لوحة المعلومات"
+              className="p-1 rounded-[12px]"
+            >
+              <Logo size={36} decorative={false} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTabletDrawerOpen(true)}
+              aria-label="فتح القائمة الجانبية"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full text-text-secondary hover:text-primary-strong hover:bg-primary-soft transition-colors"
+            >
+              <IconSlot name="sidebar-expand" size={20} />
+            </button>
           </div>
-        </div>
-      )}
+          <div className="border-t border-border mt-3 mb-6" />
+          {renderSidebarNav(true)}
+        </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 pb-20 sm:pb-8">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
-          {/* Global Storage Error Banner */}
-          {storageError && (
-            <div
-              role="alert"
-              className="bg-[#FDF2F0] border border-[#F0CFC9] text-[#B3402F] rounded-[8px] p-4 flex flex-wrap items-center justify-between gap-3"
-            >
-              <span className="text-[14px] font-medium">{storageError}</span>
-              <button
-                type="button"
-                onClick={loadData}
-                className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#B3402F] bg-white border border-[#B3402F] rounded-[4px] hover:bg-[#FDF2F0]"
-              >
-                إعادة المحاولة
-              </button>
+        {/* Tablet Overlay Drawer */}
+        {tabletDrawerOpen && (
+          <div
+            className="fixed inset-0 z-50 hidden md:flex lg:hidden justify-start bg-black/30"
+            role="dialog"
+            aria-modal="true"
+            aria-label="القائمة الجانبية"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setTabletDrawerOpen(false);
+              }
+            }}
+          >
+            <div className="w-[260px] h-full bg-card border-e border-border p-3 flex flex-col animate-modal-in">
+              <div className="flex items-center justify-between gap-2 px-2 py-2">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('dashboard')}
+                  className="inline-flex items-center gap-3 text-start rounded-[12px] p-1"
+                >
+                  <Logo size={36} decorative />
+                  <span className="text-[18px] font-bold text-text">رصيدي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTabletDrawerOpen(false)}
+                  aria-label="إغلاق القائمة"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full text-text-secondary hover:text-text hover:bg-background"
+                >
+                  <IconSlot name="close" size={20} />
+                </button>
+              </div>
+              <div className="border-t border-border mt-3 mb-6" />
+              {renderSidebarNav(false, () => setTabletDrawerOpen(false))}
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Transient Feedback Banner */}
-          {banner && (
-            <div
-              role={banner.type === 'error' ? 'alert' : 'status'}
-              aria-live="polite"
-              className={`rounded-[8px] p-4 border flex items-center justify-between gap-3 text-[14px] font-medium ${
-                banner.type === 'success'
-                  ? 'bg-[#EFF7F2] border-[#CBE5D5] text-[#2F7D4F]'
-                  : 'bg-[#FDF2F0] border-[#F0CFC9] text-[#B3402F]'
-              }`}
+        {/* Main Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* MOBILE (< 768px): Fixed simple top bar (32px logo + name, sun/moon toggle at far end) */}
+          <header className="md:hidden sticky top-0 z-30 bg-card border-b border-border h-[60px] px-4 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard')}
+              className="inline-flex items-center gap-2.5 text-start"
             >
-              <span>{banner.text}</span>
-              <button
-                type="button"
-                onClick={() => setBanner(null)}
-                className="min-h-[44px] px-3 py-1 text-[14px] hover:underline whitespace-nowrap"
-              >
-                إغلاق
-              </button>
+              <Logo size={32} decorative />
+              <span className="text-[18px] font-bold text-text">رصيدي</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={currentTheme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن'}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full border border-border bg-background text-text-secondary hover:text-primary-strong active:scale-95 transition-all"
+            >
+              <IconSlot name={currentTheme === 'dark' ? 'theme-light' : 'theme-dark'} size={20} />
+            </button>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="flex-1 pb-28 md:pb-10">
+            <div className="max-w-[1200px] mx-auto px-4 md:px-6 lg:px-8 pt-6 md:pt-8">
+              {isLoading ? (
+                <LoadingState minHeightClass="min-h-[320px]" />
+              ) : storageError ? (
+                <div className="bg-card border border-border rounded-[16px] p-6">
+                  <ErrorState message={storageError} onRetry={loadData} />
+                </div>
+              ) : (
+                appState && (
+                  <>
+                    {activePage === 'dashboard' && (
+                      <DashboardPage
+                        state={appState}
+                        selectedMonth={selectedMonth}
+                        onChangeMonth={setSelectedMonth}
+                        onNavigate={navigateTo}
+                        onQuickAdd={() => setTxModal({ open: true, type: 'expense', editing: null })}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'expenses' && (
+                      <TransactionsPage
+                        type="expense"
+                        transactions={appState.transactions}
+                        categories={appState.categories}
+                        currency={appState.settings.currency}
+                        dateFormat={appState.settings.dateFormat}
+                        onAdd={() => setTxModal({ open: true, type: 'expense', editing: null })}
+                        onEdit={(item) => setTxModal({ open: true, type: 'expense', editing: item })}
+                        onDelete={(item) => setDeleteTarget({ kind: 'transaction', item })}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'income' && (
+                      <TransactionsPage
+                        type="income"
+                        transactions={appState.transactions}
+                        categories={appState.categories}
+                        currency={appState.settings.currency}
+                        dateFormat={appState.settings.dateFormat}
+                        onAdd={() => setTxModal({ open: true, type: 'income', editing: null })}
+                        onEdit={(item) => setTxModal({ open: true, type: 'income', editing: item })}
+                        onDelete={(item) => setDeleteTarget({ kind: 'transaction', item })}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'installments' && (
+                      <InstallmentsPage
+                        installments={appState.installments}
+                        currency={appState.settings.currency}
+                        dateFormat={appState.settings.dateFormat}
+                        onAdd={() => setInstModal({ open: true, editing: null })}
+                        onEdit={(item) => setInstModal({ open: true, editing: item })}
+                        onDelete={(item) => setDeleteTarget({ kind: 'installment', item })}
+                        onMarkPaymentPaid={handleMarkInstallmentPaid}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'subscriptions' && (
+                      <SubscriptionsPage
+                        subscriptions={appState.subscriptions}
+                        currency={appState.settings.currency}
+                        dateFormat={appState.settings.dateFormat}
+                        onAdd={() => setSubModal({ open: true, editing: null })}
+                        onEdit={(item) => setSubModal({ open: true, editing: item })}
+                        onDelete={(item) => setDeleteTarget({ kind: 'subscription', item })}
+                        onMarkPaid={handleMarkSubscriptionPaid}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'categories' && (
+                      <CategoriesPage
+                        categories={appState.categories}
+                        transactions={appState.transactions}
+                        onAdd={() => setCatModal({ open: true, editing: null })}
+                        onEdit={(category) => setCatModal({ open: true, editing: category })}
+                        onDelete={(category, linkedCount) =>
+                          setDeleteTarget({ kind: 'category', item: category, linkedCount })
+                        }
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'reports' && (
+                      <ReportsPage
+                        state={appState}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                        onQuickAdd={() => setTxModal({ open: true, type: 'expense', editing: null })}
+                      />
+                    )}
+
+                    {activePage === 'settings' && (
+                      <SettingsPage
+                        settings={appState.settings}
+                        onUpdateSettings={handleUpdateSettings}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+                  </>
+                )
+              )}
             </div>
-          )}
-
-          {appState && (
-            <>
-              {activePage === 'dashboard' && <DashboardPage state={appState} />}
-
-              {activePage === 'expenses' && (
-                <TransactionsPage
-                  type="expense"
-                  transactions={appState.transactions}
-                  categories={appState.categories}
-                  currency={appState.settings.currency}
-                  dateFormat={appState.settings.dateFormat}
-                  onAdd={() => setTxModal({ open: true, type: 'expense', editing: null })}
-                  onEdit={(item) => setTxModal({ open: true, type: 'expense', editing: item })}
-                  onDelete={(item) => setDeleteTarget({ kind: 'transaction', item })}
-                />
-              )}
-
-              {activePage === 'income' && (
-                <TransactionsPage
-                  type="income"
-                  transactions={appState.transactions}
-                  categories={appState.categories}
-                  currency={appState.settings.currency}
-                  dateFormat={appState.settings.dateFormat}
-                  onAdd={() => setTxModal({ open: true, type: 'income', editing: null })}
-                  onEdit={(item) => setTxModal({ open: true, type: 'income', editing: item })}
-                  onDelete={(item) => setDeleteTarget({ kind: 'transaction', item })}
-                />
-              )}
-
-              {activePage === 'installments' && (
-                <InstallmentsPage
-                  installments={appState.installments}
-                  currency={appState.settings.currency}
-                  dateFormat={appState.settings.dateFormat}
-                  onAdd={() => setInstModal({ open: true, editing: null })}
-                  onEdit={(item) => setInstModal({ open: true, editing: item })}
-                  onDelete={(item) => setDeleteTarget({ kind: 'installment', item })}
-                  onMarkPaymentPaid={handleMarkInstallmentPaid}
-                />
-              )}
-
-              {activePage === 'subscriptions' && (
-                <SubscriptionsPage
-                  subscriptions={appState.subscriptions}
-                  currency={appState.settings.currency}
-                  dateFormat={appState.settings.dateFormat}
-                  onAdd={() => setSubModal({ open: true, editing: null })}
-                  onEdit={(item) => setSubModal({ open: true, editing: item })}
-                  onDelete={(item) => setDeleteTarget({ kind: 'subscription', item })}
-                  onMarkPaid={handleMarkSubscriptionPaid}
-                />
-              )}
-
-              {activePage === 'categories' && (
-                <CategoriesPage
-                  categories={appState.categories}
-                  transactions={appState.transactions}
-                  onAdd={() => setCatModal({ open: true, editing: null })}
-                  onEdit={(category) => setCatModal({ open: true, editing: category })}
-                  onDelete={(category, linkedCount) =>
-                    setDeleteTarget({ kind: 'category', item: category, linkedCount })
-                  }
-                />
-              )}
-
-              {activePage === 'reports' && <ReportsPage state={appState} />}
-
-              {activePage === 'settings' && (
-                <SettingsPage
-                  settings={appState.settings}
-                  onUpdateSettings={handleUpdateSettings}
-                />
-              )}
-            </>
-          )}
+          </main>
         </div>
-      </main>
+      </div>
 
-      {/* Mobile Fixed Bottom Bar (4 text slots) */}
+      {/* MOBILE (< 768px): Round teal floating action button above bottom bar */}
+      <button
+        type="button"
+        onClick={() => setTxModal({ open: true, type: 'expense', editing: null })}
+        aria-label="إضافة عملية"
+        className="md:hidden fixed bottom-20 end-4 z-40 w-14 h-14 rounded-full bg-primary-strong text-primary-on-strong shadow-[0_4px_14px_rgba(31,42,46,0.18)] dark:shadow-none flex items-center justify-center active:scale-95 transition-transform"
+      >
+        <IconSlot name="action-add" size={20} />
+      </button>
+
+      {/* MOBILE (< 768px): Fixed Bottom Bar (4 items + More) */}
       <nav
         aria-label="التنقل السريع للجوال"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#D9DEE3] grid grid-cols-4 h-[52px]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card border-t border-border grid grid-cols-5 h-[60px] px-1"
       >
         {(
           [
-            { id: 'dashboard', label: 'لوحة المعلومات' },
+            { id: 'dashboard', label: 'الرئيسية' },
             { id: 'expenses', label: 'المصاريف' },
-            { id: 'income', label: 'الدخل' },
+            { id: 'categories', label: 'التصنيفات' },
+            { id: 'reports', label: 'التقارير' },
           ] as { id: PageId; label: string }[]
         ).map((tab) => {
           const isActive = activePage === tab.id;
@@ -750,28 +890,108 @@ export default function App() {
               type="button"
               onClick={() => navigateTo(tab.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[44px] px-1 text-[12px] flex items-center justify-center text-center whitespace-nowrap transition-colors ${
-                isActive
-                  ? 'text-[#1F4E79] font-bold bg-[#EBF2F7]'
-                  : 'text-[#52606D] font-medium hover:text-[#1F2933]'
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[12px] whitespace-nowrap transition-colors ${
+                isActive ? 'text-primary-strong font-semibold' : 'text-text-secondary font-normal'
               }`}
             >
-              {tab.label}
+              <IconSlot name={`nav-${tab.id}`} size={24} tone={isActive ? 'primary' : 'neutral'} />
+              <span className="truncate max-w-full px-1">{tab.label}</span>
             </button>
           );
         })}
+
         <button
           type="button"
-          onClick={() => setMobileMenuOpen(true)}
-          className={`min-h-[44px] px-1 text-[12px] flex items-center justify-center text-center whitespace-nowrap transition-colors ${
-            !['dashboard', 'expenses', 'income'].includes(activePage)
-              ? 'text-[#1F4E79] font-bold bg-[#EBF2F7]'
-              : 'text-[#52606D] font-medium hover:text-[#1F2933]'
+          onClick={() => setMobileMoreOpen(true)}
+          aria-expanded={mobileMoreOpen}
+          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[12px] whitespace-nowrap transition-colors ${
+            ['income', 'installments', 'subscriptions', 'settings'].includes(activePage)
+              ? 'text-primary-strong font-semibold'
+              : 'text-text-secondary font-normal'
           }`}
         >
-          المزيد
+          <IconSlot
+            name="menu-more"
+            size={24}
+            tone={
+              ['income', 'installments', 'subscriptions', 'settings'].includes(activePage)
+                ? 'primary'
+                : 'neutral'
+            }
+          />
+          <span>المزيد</span>
         </button>
       </nav>
+
+      {/* Mobile "More" Bottom Sheet */}
+      {mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex items-end justify-center bg-black/40"
+          role="dialog"
+          aria-modal="true"
+          aria-label="المزيد من الصفحات"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setMobileMoreOpen(false);
+            }
+          }}
+        >
+          <div className="w-full bg-card border-t border-border rounded-t-[20px] p-4 space-y-2 animate-modal-in">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <span className="text-[18px] font-semibold text-text">المزيد</span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                aria-label="إغلاق"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full text-text-secondary hover:text-text"
+              >
+                <IconSlot name="close" size={20} />
+              </button>
+            </div>
+            <div className="space-y-1 pt-1 pb-2">
+              {(
+                [
+                  { id: 'income', label: 'الدخل' },
+                  { id: 'installments', label: 'الأقساط' },
+                  { id: 'subscriptions', label: 'الاشتراكات' },
+                  { id: 'settings', label: 'الإعدادات' },
+                ] as { id: PageId; label: string }[]
+              ).map((item) => {
+                const isActive = activePage === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTo(item.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full min-h-[48px] px-4 py-2.5 flex items-center gap-3 text-start text-[15px] rounded-full transition-colors ${
+                      isActive
+                        ? 'bg-primary-soft text-primary-strong font-semibold'
+                        : 'text-text hover:bg-background'
+                    }`}
+                  >
+                    <IconSlot
+                      name={`nav-${item.id}`}
+                      size={20}
+                      tone={isActive ? 'primary' : 'neutral'}
+                    />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toasts */}
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onPauseChange={(paused) => {
+          toastPausedRef.current = paused;
+        }}
+      />
 
       {/* Modals */}
       {appState && (

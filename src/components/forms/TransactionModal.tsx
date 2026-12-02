@@ -30,6 +30,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const defaultCategoryId =
     categories.find((c) => c.id === 'cat_other')?.id ?? categories[0]?.id ?? '';
 
+  const [selectedType, setSelectedType] = useState<TransactionType>(type);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(getTodayISO());
   const [categoryId, setCategoryId] = useState(defaultCategoryId);
@@ -44,25 +45,25 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     if (!isOpen) return;
     setErrors({});
     if (editingItem) {
+      setSelectedType(editingItem.type);
       setAmount(String(editingItem.amount));
       setDate(editingItem.date);
       setCategoryId(editingItem.categoryId || defaultCategoryId);
       setDescription(editingItem.description || '');
     } else {
+      setSelectedType(type);
       setAmount('');
       setDate(getTodayISO());
       setCategoryId(defaultCategoryId);
       setDescription('');
     }
-  }, [isOpen, editingItem, defaultCategoryId]);
+  }, [isOpen, type, editingItem, defaultCategoryId]);
 
   const title = editingItem
-    ? type === 'expense'
+    ? selectedType === 'expense'
       ? 'تعديل مصروف'
       : 'تعديل دخل'
-    : type === 'expense'
-      ? 'إضافة مصروف'
-      : 'إضافة دخل';
+    : 'إضافة عملية';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +71,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
     const numAmount = Number(amount);
     if (!amount.trim() || Number.isNaN(numAmount) || numAmount <= 0) {
-      nextErrors.amount = 'أدخل مبلغاً أكبر من صفر';
+      nextErrors.amount = 'أدخل مبلغاً صحيحاً';
     }
     if (!date.trim()) {
       nextErrors.date = 'اختر تاريخاً';
@@ -93,7 +94,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
     onSave({
       id: editingItem?.id,
-      type,
+      type: selectedType,
       amount: Math.round(numAmount * 100) / 100,
       date,
       categoryId,
@@ -103,10 +104,43 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} initialFocusRef={amountRef}>
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {/* Type Switch: two adjacent pill segments at the top */}
+        <div
+          role="group"
+          aria-label="نوع العملية"
+          className="grid grid-cols-2 gap-2 p-1 bg-background border border-border rounded-full"
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedType('expense')}
+            aria-pressed={selectedType === 'expense'}
+            className={`min-h-[44px] rounded-full text-[15px] font-semibold transition-all ${
+              selectedType === 'expense'
+                ? 'bg-primary-strong text-primary-on-strong'
+                : 'text-text-secondary hover:text-text'
+            }`}
+          >
+            مصروف
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedType('income')}
+            aria-pressed={selectedType === 'income'}
+            className={`min-h-[44px] rounded-full text-[15px] font-semibold transition-all ${
+              selectedType === 'income'
+                ? 'bg-primary-strong text-primary-on-strong'
+                : 'text-text-secondary hover:text-text'
+            }`}
+          >
+            دخل
+          </button>
+        </div>
+
+        {/* Amount first and larger than other fields */}
         <div>
-          <label htmlFor="tx-amount" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            المبلغ <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="tx-amount" className="block text-[13px] font-medium text-text mb-2">
+            المبلغ <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={amountRef}
@@ -120,21 +154,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             onChange={(e) => setAmount(e.target.value)}
             aria-invalid={Boolean(errors.amount)}
             aria-describedby={errors.amount ? 'tx-amount-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-left bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.amount ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[54px] px-4 py-3 text-[24px] font-bold text-end bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.amount ? 'border-expense' : 'border-border'
             }`}
             placeholder="0.00"
           />
           {errors.amount && (
-            <p id="tx-amount-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="tx-amount-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.amount}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="tx-date" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            التاريخ <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="tx-date" className="block text-[13px] font-medium text-text mb-2">
+            التاريخ <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={dateRef}
@@ -145,20 +179,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             onChange={(e) => setDate(e.target.value)}
             aria-invalid={Boolean(errors.date)}
             aria-describedby={errors.date ? 'tx-date-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-right bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.date ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-start bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.date ? 'border-expense' : 'border-border'
             }`}
           />
           {errors.date && (
-            <p id="tx-date-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="tx-date-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.date}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="tx-category" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            التصنيف <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="tx-category" className="block text-[13px] font-medium text-text mb-2">
+            التصنيف <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <select
             ref={categoryRef}
@@ -167,8 +201,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             onChange={(e) => setCategoryId(e.target.value)}
             aria-invalid={Boolean(errors.categoryId)}
             aria-describedby={errors.categoryId ? 'tx-category-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] bg-white border rounded-[4px] focus:outline-none focus:border-[#1F4E79] ${
-              errors.categoryId ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] bg-card border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.categoryId ? 'border-expense' : 'border-border'
             }`}
           >
             {categories.map((cat) => (
@@ -178,39 +212,40 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             ))}
           </select>
           {errors.categoryId && (
-            <p id="tx-category-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="tx-category-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.categoryId}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="tx-desc" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            الوصف <span className="text-[#52606D] font-normal">(اختياري)</span>
+          <label htmlFor="tx-desc" className="block text-[13px] font-medium text-text mb-2">
+            الوصف <span className="text-text-secondary font-normal">(اختياري)</span>
           </label>
           <textarea
             id="tx-desc"
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3 py-2 text-[14px] bg-white border border-[#D9DEE3] rounded-[4px] focus:outline-none focus:border-[#1F4E79]"
+            className="w-full px-3.5 py-2.5 text-[15px] bg-card border border-border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
             placeholder="تفاصيل العملية..."
           />
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#D9DEE3]">
+        {/* Actions: Save (primary fill) on the right (first in RTL), Cancel (text) next to it */}
+        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-border">
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 py-2.5 text-[15px] font-medium text-primary-on-strong bg-primary-strong rounded-full hover:opacity-90 active:scale-[0.98] transition-all whitespace-nowrap"
+          >
+            حفظ
+          </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#1F4E79] bg-white border border-[#1F4E79] rounded-[4px] hover:bg-[#EBF2F7] transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-5 py-2.5 text-[15px] font-medium text-text-secondary hover:text-text hover:bg-background rounded-full active:scale-[0.98] transition-all whitespace-nowrap"
           >
             إلغاء
-          </button>
-          <button
-            type="submit"
-            className="min-h-[44px] px-5 py-2 text-[14px] font-medium text-white bg-[#1F4E79] border border-[#1F4E79] rounded-[4px] hover:bg-[#173B5C] transition-colors whitespace-nowrap"
-          >
-            حفظ
           </button>
         </div>
       </form>

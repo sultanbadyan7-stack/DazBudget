@@ -1,51 +1,68 @@
-import React, { useMemo, useState } from 'react';
-import { AppState } from '../../types';
+import React, { useMemo } from 'react';
+import { AppState, PageId, ThemeMode } from '../../types';
 import {
   daysBetweenISO,
   formatAmountPlain,
   formatDate,
   formatMonthLabel,
+  formatPercentage,
+  formatRelativeDate,
   getMonthKey,
   getPreviousMonthKeys,
   getTodayISO,
 } from '../../utils/formatters';
 import { AmountText } from '../ui/AmountText';
+import { Badge } from '../ui/Badge';
 import { BarChartCard, PieChartCard } from '../ui/Charts';
+import { IconChip, IconSlot } from '../ui/IconSlot';
+import { MonthSelector } from '../ui/MonthSelector';
 
 interface DashboardPageProps {
   state: AppState;
+  selectedMonth?: string;
+  onChangeMonth?: (monthKey: string) => void;
+  onNavigate?: (page: PageId) => void;
+  onQuickAdd?: () => void;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
 }
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ state }) => {
+export const DashboardPage: React.FC<DashboardPageProps> = ({
+  state,
+  selectedMonth: controlledMonth,
+  onChangeMonth,
+  onNavigate,
+  onQuickAdd,
+  theme = 'light',
+  onToggleTheme,
+}) => {
   const todayISO = getTodayISO();
   const currentMonthKey = getMonthKey(todayISO);
-  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
+  const [internalMonth, setInternalMonth] = React.useState<string>(currentMonthKey);
 
-  const monthOptions = useMemo(() => {
-    const keys = new Set<string>();
-    keys.add(currentMonthKey);
-    for (const m of getPreviousMonthKeys(currentMonthKey, 12)) {
-      keys.add(m);
+  const selectedMonth = controlledMonth ?? internalMonth;
+  const handleMonthChange = (nextMonth: string) => {
+    if (onChangeMonth) {
+      onChangeMonth(nextMonth);
+    } else {
+      setInternalMonth(nextMonth);
     }
-    for (const tx of state.transactions) {
-      keys.add(getMonthKey(tx.date));
-    }
-    return Array.from(keys).sort((a, b) => b.localeCompare(a));
-  }, [state.transactions, currentMonthKey]);
+  };
 
   const upcomingDues = useMemo(() => {
-    const items: { id: string; name: string; amount: number; dueDate: string }[] = [];
+    const items: { id: string; name: string; amount: number; dueDate: string; diffDays: number }[] = [];
 
     for (const inst of state.installments) {
       for (const p of inst.payments) {
         if (p.status === 'remaining') {
           const diff = daysBetweenISO(todayISO, p.dueDate);
-          if (diff >= 0 && diff <= 7) {
+          if (diff <= 14) {
             items.push({
               id: `${inst.id}_${p.number}`,
               name: `${inst.name} (دفعة ${p.number})`,
               amount: inst.monthlyAmount,
               dueDate: p.dueDate,
+              diffDays: diff,
             });
           }
         }
@@ -55,19 +72,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ state }) => {
     for (const sub of state.subscriptions) {
       if (sub.status === 'active') {
         const diff = daysBetweenISO(todayISO, sub.nextDueDate);
-        if (diff >= 0 && diff <= 7) {
+        if (diff <= 14) {
           items.push({
             id: sub.id,
             name: sub.name,
             amount: sub.amount,
             dueDate: sub.nextDueDate,
+            diffDays: diff,
           });
         }
       }
     }
 
-    return items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    return items.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5);
   }, [state.installments, state.subscriptions, todayISO]);
+
+  const totalOverallBalance = useMemo(() => {
+    const totalIn = state.transactions
+      .filter((tx) => tx.type === 'income')
+      .reduce((s, tx) => s + tx.amount, 0);
+    const totalOut = state.transactions
+      .filter((tx) => tx.type === 'expense')
+      .reduce((s, tx) => s + tx.amount, 0);
+    return totalIn - totalOut;
+  }, [state.transactions]);
 
   const monthTransactions = useMemo(
     () => state.transactions.filter((tx) => getMonthKey(tx.date) === selectedMonth),
@@ -91,6 +119,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ state }) => {
   );
 
   const monthBalance = monthIncome - monthExpenses;
+  const consumptionRatio =
+    monthIncome > 0
+      ? Math.min(100, Math.round((monthExpenses / monthIncome) * 100))
+      : monthExpenses > 0
+        ? 100
+        : 0;
 
   const pieData = useMemo(() => {
     const totalsByCat = new Map<string, number>();
@@ -137,185 +171,238 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ state }) => {
     });
   }, [selectedMonth, state.transactions]);
 
-  const recentTen = useMemo(() => {
+  const recentFive = useMemo(() => {
     return [...state.transactions]
       .sort((a, b) => {
         const cmp = b.date.localeCompare(a.date);
         if (cmp !== 0) return cmp;
         return b.createdAt.localeCompare(a.createdAt);
       })
-      .slice(0, 10);
+      .slice(0, 5);
   }, [state.transactions]);
 
   const getCategoryName = (catId: string) =>
     state.categories.find((c) => c.id === catId)?.name ?? 'أخرى';
 
   return (
-    <div className="space-y-6 lg:space-y-8">
-      {/* Header + Month Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-[22px] font-bold text-[#1F2933] leading-[1.4]">لوحة المعلومات</h1>
-        <div className="flex items-center gap-3">
-          <label htmlFor="dashboard-month" className="text-[14px] font-medium text-[#52606D] whitespace-nowrap">
-            الشهر
-          </label>
-          <select
-            id="dashboard-month"
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="min-h-[44px] min-w-[180px] px-3 py-2 text-[14px] bg-white border border-[#D9DEE3] rounded-[4px] focus:outline-none focus:border-[#1F4E79]"
-          >
-            {monthOptions.map((key) => (
-              <option key={key} value={key}>
-                {formatMonthLabel(key)}
-              </option>
-            ))}
-          </select>
+    <div className="space-y-6 md:space-y-8">
+      {/* Page Header: transparent, scrolls with page, 72px tall on desktop/tablet */}
+      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 md:min-h-[72px]">
+        <div>
+          <h1 className="text-[24px] font-bold text-text leading-[1.3]">مرحباً بك</h1>
+          <p className="text-[15px] text-text-secondary mt-0.5">
+            {consumptionRatio <= 80 && monthIncome > 0
+              ? 'أنت ضمن الميزانية هذا الشهر'
+              : `ملخص ${formatMonthLabel(selectedMonth)}`}
+          </p>
         </div>
-      </div>
 
-      {/* Upcoming Due Alert Banner (visual alert only, no close or remind button) */}
-      {upcomingDues.length > 0 && (
-        <section
-          aria-label="استحقاقات قادمة"
-          className="bg-[#FEF9EC] border border-[#E9CFA0] rounded-[8px] p-4 sm:p-6"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 pb-3 border-b border-[#E9CFA0]">
-            <h2 className="text-[16px] font-bold text-[#8A5A00]">استحقاقات قادمة</h2>
-            <p className="text-[12px] text-[#8A5A00]">
-              لا تُخصم من الرصيد حتى تُعلَّم مدفوعة
-            </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <MonthSelector
+            selectedMonth={selectedMonth}
+            currentMonthKey={currentMonthKey}
+            onChange={handleMonthChange}
+            className="w-full md:w-auto"
+          />
+
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن'}
+              title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}
+              className="hidden md:inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-border bg-card text-text-secondary hover:text-primary-strong hover:border-primary active:scale-95 transition-all"
+            >
+              <IconSlot name={theme === 'dark' ? 'theme-light' : 'theme-dark'} size={20} />
+            </button>
+          )}
+
+          {onQuickAdd && (
+            <button
+              type="button"
+              onClick={onQuickAdd}
+              className="hidden md:inline-flex min-h-[44px] px-6 py-2.5 items-center justify-center gap-2 rounded-full text-[15px] font-medium bg-primary-strong text-primary-on-strong hover:opacity-90 active:scale-[0.98] transition-all whitespace-nowrap"
+            >
+              <IconSlot name="action-add" size={20} />
+              <span>إضافة عملية</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* 2) Four Simple Stat Cards: 4 per row desktop, 2x2 tablet & mobile */}
+      <section aria-label="الملخص المالي" className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
+        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-text-secondary truncate">الرصيد الحالي</span>
+            <IconChip name="card-balance" tone="primary" />
           </div>
-          <ul className="divide-y divide-[#E9CFA0] mt-2">
-            {upcomingDues.map((due) => (
-              <li
-                key={due.id}
-                className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-[14px] text-[#8A5A00]"
-              >
-                <span className="font-medium text-[#1F2933]">{due.name}</span>
-                <div className="flex items-center gap-4 tabular-nums">
-                  <span>{formatDate(due.dueDate, state.settings.dateFormat)}</span>
-                  <span className="font-bold text-[#8A5A00] num-ltr">
-                    {formatAmountPlain(due.amount, state.settings.currency)}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+          <div className="mt-3">
+            <AmountText
+              value={totalOverallBalance}
+              currency={state.settings.currency}
+              tone="neutral"
+              animateOnce
+              className="text-[22px] sm:text-[28px] md:text-[30px] font-bold leading-[1.2]"
+            />
+          </div>
+        </div>
 
-      {/* Three KPI Cards */}
-      <section aria-label="الملخص الشهري" className="grid grid-cols-1 sm:grid-cols-3 gap-4 lg:gap-6">
-        <div className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-          <p className="text-[14px] font-medium text-[#52606D]">الدخل</p>
-          <div className="mt-2">
+        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-text-secondary truncate">الدخل</span>
+            <IconChip name="card-income" tone="income" />
+          </div>
+          <div className="mt-3">
             <AmountText
               value={monthIncome}
               currency={state.settings.currency}
-              tone="income"
-              className="text-[24px] leading-[1.3]"
+              tone="neutral"
+              animateOnce
+              className="text-[22px] sm:text-[28px] md:text-[30px] font-bold leading-[1.2]"
             />
           </div>
         </div>
 
-        <div className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-          <p className="text-[14px] font-medium text-[#52606D]">المصاريف</p>
-          <div className="mt-2">
+        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-text-secondary truncate">المصاريف</span>
+            <IconChip name="card-expenses" tone="expense" />
+          </div>
+          <div className="mt-3">
             <AmountText
               value={monthExpenses}
               currency={state.settings.currency}
-              tone="expense"
-              className="text-[24px] leading-[1.3]"
+              tone="neutral"
+              animateOnce
+              className="text-[22px] sm:text-[28px] md:text-[30px] font-bold leading-[1.2]"
             />
           </div>
         </div>
 
-        <div className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-          <p className="text-[14px] font-medium text-[#52606D]">الرصيد</p>
-          <div className="mt-2">
+        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-text-secondary truncate">المتبقي</span>
+            <IconChip name="card-remaining" tone="warning" />
+          </div>
+          <div className="mt-3">
             <AmountText
               value={monthBalance}
               currency={state.settings.currency}
-              tone="auto"
-              className="text-[28px] leading-[1.3]"
+              tone="neutral"
+              animateOnce
+              className="text-[22px] sm:text-[28px] md:text-[30px] font-bold leading-[1.2]"
             />
           </div>
         </div>
       </section>
 
-      {/* Pie & Bar Charts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
-        <PieChartCard
-          title="توزيع المصاريف حسب التصنيف"
-          subtitle={formatMonthLabel(selectedMonth)}
-          data={pieData}
-          currency={state.settings.currency}
-        />
+      {/* Budget Consumption Status Bar */}
+      <section className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 className="text-[18px] font-semibold text-text leading-[1.4]">
+            نسبة استهلاك الدخل الشهري
+          </h2>
+          <Badge
+            tone={
+              consumptionRatio >= 100
+                ? 'expense'
+                : consumptionRatio >= 75
+                  ? 'warning'
+                  : 'primary'
+            }
+          >
+            <span className="tabular-nums num-ltr">{formatPercentage(consumptionRatio, 0)}</span>
+          </Badge>
+        </div>
+        <div className="w-full h-3 bg-background border border-border rounded-full overflow-hidden">
+          <div
+            className={`h-full rounded-full animate-progress-fill transition-all ${
+              consumptionRatio >= 100
+                ? 'bg-expense'
+                : consumptionRatio >= 75
+                  ? 'bg-warning'
+                  : 'bg-primary'
+            }`}
+            style={{ width: `${consumptionRatio}%` }}
+          />
+        </div>
+      </section>
+
+      {/* 3 & 4) Charts: side by side only on wide desktop (xl), stacked otherwise */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
         <BarChartCard
           title="مقارنة الدخل والمصاريف"
           subtitle="آخر ستة أشهر"
           data={sixMonthBarData}
           currency={state.settings.currency}
         />
+        <PieChartCard
+          title="أين ذهبت أموالك؟"
+          subtitle={formatMonthLabel(selectedMonth)}
+          data={pieData}
+          currency={state.settings.currency}
+        />
       </div>
 
-      {/* Last 10 Transactions */}
-      <section className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-        <div className="pb-4 border-b border-[#D9DEE3]">
-          <h2 className="text-[18px] font-bold text-[#1F2933] leading-[1.4]">آخر عشر عمليات</h2>
+      {/* 5) Latest 5 Transactions with "عرض الكل" link */}
+      <section className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none">
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-border">
+          <h2 className="text-[18px] font-semibold text-text leading-[1.4]">أحدث العمليات</h2>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('expenses')}
+              className="min-h-[44px] px-3 py-1.5 text-[15px] font-medium text-primary-strong hover:bg-primary-soft rounded-full transition-colors whitespace-nowrap"
+            >
+              عرض الكل
+            </button>
+          )}
         </div>
 
-        {recentTen.length === 0 ? (
-          <div className="py-10 text-center">
-            <p className="text-[16px] font-medium text-[#1F2933]">لا توجد عمليات مسجلة بعد</p>
-            <p className="text-[14px] text-[#52606D] mt-1">
-              ابدأ بإضافة مصروف أو دخل من القائمة لتظهر أحدث العمليات هنا.
+        {recentFive.length === 0 ? (
+          <div className="py-10 flex flex-col items-center justify-center text-center space-y-3">
+            <IconChip name="empty-transactions" tone="primary" size="lg" />
+            <p className="text-[16px] font-semibold text-text">لا توجد عمليات مسجلة بعد</p>
+            <p className="text-[15px] text-text-secondary">
+              أضف أول عملية لتظهر أحدث تحركاتك المالية هنا.
             </p>
           </div>
         ) : (
           <>
             {/* Desktop & Tablet Table */}
-            <div className="hidden sm:block overflow-x-auto mt-2">
-              <table className="w-full text-right border-collapse text-[14px]">
+            <div className="hidden md:block overflow-x-auto mt-3">
+              <table className="w-full text-start border-collapse">
                 <thead>
-                  <tr className="border-b border-[#D9DEE3] text-[#52606D]">
-                    <th className="py-3 px-2 font-medium whitespace-nowrap">التاريخ</th>
-                    <th className="py-3 px-2 font-medium whitespace-nowrap">النوع</th>
-                    <th className="py-3 px-2 font-medium">الوصف</th>
-                    <th className="py-3 px-2 font-medium whitespace-nowrap">التصنيف</th>
-                    <th className="py-3 px-2 font-medium whitespace-nowrap">المبلغ</th>
+                  <tr className="bg-background text-[13px] font-medium text-text-secondary">
+                    <th className="py-3 px-4 whitespace-nowrap rounded-s-[12px]">التاريخ</th>
+                    <th className="py-3 px-4">الوصف</th>
+                    <th className="py-3 px-4 whitespace-nowrap">التصنيف</th>
+                    <th className="py-3 px-4 whitespace-nowrap rounded-e-[12px]">المبلغ</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recentTen.map((tx) => (
-                    <tr key={tx.id} className="border-b border-[#D9DEE3] last:border-b-0">
-                      <td className="py-3 px-2 text-[#1F2933] tabular-nums whitespace-nowrap">
-                        {formatDate(tx.date, state.settings.dateFormat)}
+                  {recentFive.map((tx) => (
+                    <tr
+                      key={tx.id}
+                      className="h-[56px] border-b border-border/60 last:border-b-0 text-[15px] hover:bg-background/60 transition-colors"
+                    >
+                      <td className="px-4 text-text-secondary tabular-nums whitespace-nowrap">
+                        {formatDate(tx.date, state.settings.dateFormat, { dropCurrentYear: true })}
                       </td>
-                      <td className="py-3 px-2 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 text-[12px] font-medium rounded-[4px] border ${
-                            tx.type === 'income'
-                              ? 'text-[#2F7D4F] bg-[#EFF7F2] border-[#CBE5D5]'
-                              : 'text-[#B3402F] bg-[#FDF2F0] border-[#F0CFC9]'
-                          }`}
-                        >
-                          {tx.type === 'income' ? 'دخل' : 'مصروف'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-2 text-[#1F2933] max-w-[260px] truncate">
+                      <td className="px-4 text-text max-w-[260px] truncate">
                         {tx.description || '—'}
                       </td>
-                      <td className="py-3 px-2 text-[#52606D] whitespace-nowrap">
-                        {getCategoryName(tx.categoryId)}
+                      <td className="px-4 whitespace-nowrap">
+                        <Badge tone="neutral">{getCategoryName(tx.categoryId)}</Badge>
                       </td>
-                      <td className="py-3 px-2 whitespace-nowrap">
+                      <td className="px-4 whitespace-nowrap">
                         <AmountText
-                          value={tx.amount}
+                          value={tx.type === 'expense' ? -tx.amount : tx.amount}
                           currency={state.settings.currency}
                           tone={tx.type}
-                          className="text-[14px]"
+                          forceSign
+                          className="text-[15px]"
                         />
                       </td>
                     </tr>
@@ -324,31 +411,80 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ state }) => {
               </table>
             </div>
 
-            {/* Mobile Card List */}
-            <div className="sm:hidden divide-y divide-[#D9DEE3] mt-2">
-              {recentTen.map((tx) => (
-                <div key={tx.id} className="py-3 space-y-1.5">
+            {/* Mobile Compact Cards */}
+            <div className="md:hidden divide-y divide-border/70 mt-2">
+              {recentFive.map((tx) => (
+                <div key={tx.id} className="min-h-[72px] py-3 flex flex-col justify-center gap-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[14px] font-medium text-[#1F2933] truncate">
+                    <span className="text-[15px] font-medium text-text truncate">
                       {tx.description || getCategoryName(tx.categoryId)}
                     </span>
                     <AmountText
-                      value={tx.amount}
+                      value={tx.type === 'expense' ? -tx.amount : tx.amount}
                       currency={state.settings.currency}
                       tone={tx.type}
-                      className="text-[14px] shrink-0"
+                      forceSign
+                      className="text-[15px] shrink-0"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[12px] text-[#52606D]">
-                    <span>
-                      {tx.type === 'income' ? 'دخل' : 'مصروف'} · {getCategoryName(tx.categoryId)}
+                  <div className="flex items-center justify-between gap-2 text-[13px] text-text-secondary">
+                    <span>{getCategoryName(tx.categoryId)}</span>
+                    <span className="tabular-nums">
+                      {formatDate(tx.date, state.settings.dateFormat, { dropCurrentYear: true })}
                     </span>
-                    <span className="tabular-nums">{formatDate(tx.date, state.settings.dateFormat)}</span>
                   </div>
                 </div>
               ))}
             </div>
           </>
+        )}
+      </section>
+
+      {/* 6) Upcoming Commitments (3-5) with Dates */}
+      <section
+        aria-label="الالتزامات القادمة"
+        className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none"
+      >
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-border">
+          <div>
+            <h2 className="text-[18px] font-semibold text-text leading-[1.4]">الالتزامات القادمة</h2>
+            <p className="text-[13px] text-text-secondary mt-0.5">
+              لا تُخصم من الرصيد حتى تُعلَّم مدفوعة
+            </p>
+          </div>
+          <IconSlot name="commitment-default" size={20} tone="warning" />
+        </div>
+
+        {upcomingDues.length === 0 ? (
+          <div className="py-8 text-center">
+            <p className="text-[15px] text-text-secondary">لا توجد التزامات مستحقة قريباً</p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-border/70 mt-2">
+            {upcomingDues.map((due) => {
+              const badgeTone =
+                due.diffDays < 0 ? 'expense' : due.diffDays <= 7 ? 'warning' : 'neutral';
+              const chipTone =
+                due.diffDays < 0 ? 'expense' : due.diffDays <= 7 ? 'warning' : 'primary';
+              return (
+                <li
+                  key={due.id}
+                  className="py-3.5 flex flex-wrap items-center justify-between gap-3 text-[15px]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <IconChip name="commitment-default" tone={chipTone} />
+                    <span className="font-medium text-text truncate">{due.name}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Badge tone={badgeTone}>{formatRelativeDate(due.dueDate)}</Badge>
+                    <span className="font-semibold text-text tabular-nums num-ltr">
+                      {formatAmountPlain(due.amount, state.settings.currency)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </div>

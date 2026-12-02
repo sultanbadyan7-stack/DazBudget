@@ -65,7 +65,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       nextErrors.name = 'أدخل اسم الاشتراك';
     }
     if (!amount.trim() || Number.isNaN(numAmount) || numAmount <= 0) {
-      nextErrors.amount = 'أدخل مبلغاً أكبر من صفر';
+      nextErrors.amount = 'أدخل مبلغاً صحيحاً';
     }
     if (!nextDueDate.trim()) {
       nextErrors.nextDueDate = 'اختر تاريخاً';
@@ -96,10 +96,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       title={editingItem ? 'تعديل اشتراك' : 'إضافة اشتراك'}
       initialFocusRef={nameRef}
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <div>
-          <label htmlFor="sub-name" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            الاسم <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="sub-name" className="block text-[13px] font-medium text-text mb-2">
+            الاسم <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={nameRef}
@@ -109,21 +109,21 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             onChange={(e) => setName(e.target.value)}
             aria-invalid={Boolean(errors.name)}
             aria-describedby={errors.name ? 'sub-name-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] bg-white border rounded-[4px] focus:outline-none focus:border-[#1F4E79] ${
-              errors.name ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] bg-card border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.name ? 'border-expense' : 'border-border'
             }`}
             placeholder="مثال: اشتراك الإنترنت"
           />
           {errors.name && (
-            <p id="sub-name-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="sub-name-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.name}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="sub-amount" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            المبلغ <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="sub-amount" className="block text-[13px] font-medium text-text mb-2">
+            المبلغ <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={amountRef}
@@ -137,27 +137,27 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             onChange={(e) => setAmount(e.target.value)}
             aria-invalid={Boolean(errors.amount)}
             aria-describedby={errors.amount ? 'sub-amount-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-left bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.amount ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-end bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.amount ? 'border-expense' : 'border-border'
             }`}
             placeholder="0.00"
           />
           {errors.amount && (
-            <p id="sub-amount-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="sub-amount-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.amount}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="sub-cycle" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            الدورة <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="sub-cycle" className="block text-[13px] font-medium text-text mb-2">
+            الدورة <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <select
             id="sub-cycle"
             value={cycle}
             onChange={(e) => setCycle(e.target.value as BillingCycle)}
-            className="w-full min-h-[44px] px-3 py-2 text-[14px] bg-white border border-[#D9DEE3] rounded-[4px] focus:outline-none focus:border-[#1F4E79]"
+            className="w-full min-h-[44px] px-3.5 py-2.5 text-[15px] bg-card border border-border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
           >
             <option value="monthly">شهري</option>
             <option value="yearly">سنوي</option>
@@ -165,8 +165,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         </div>
 
         <div>
-          <label htmlFor="sub-due" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            تاريخ الاستحقاق القادم <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="sub-due" className="block text-[13px] font-medium text-text mb-2">
+            تاريخ الاستحقاق القادم <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={dueDateRef}
@@ -177,45 +177,45 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             onChange={(e) => setNextDueDate(e.target.value)}
             aria-invalid={Boolean(errors.nextDueDate)}
             aria-describedby={errors.nextDueDate ? 'sub-due-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-right bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.nextDueDate ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-start bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.nextDueDate ? 'border-expense' : 'border-border'
             }`}
           />
           {errors.nextDueDate && (
-            <p id="sub-due-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="sub-due-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.nextDueDate}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="sub-status" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
+          <label htmlFor="sub-status" className="block text-[13px] font-medium text-text mb-2">
             الحالة
           </label>
           <select
             id="sub-status"
             value={status}
             onChange={(e) => setStatus(e.target.value as SubscriptionStatus)}
-            className="w-full min-h-[44px] px-3 py-2 text-[14px] bg-white border border-[#D9DEE3] rounded-[4px] focus:outline-none focus:border-[#1F4E79]"
+            className="w-full min-h-[44px] px-3.5 py-2.5 text-[15px] bg-card border border-border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
           >
             <option value="active">نشط</option>
             <option value="paused">موقوف</option>
           </select>
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#D9DEE3]">
+        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-border">
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 py-2.5 text-[15px] font-medium text-primary-on-strong bg-primary-strong rounded-full hover:opacity-90 active:scale-[0.98] transition-all whitespace-nowrap"
+          >
+            حفظ
+          </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#1F4E79] bg-white border border-[#1F4E79] rounded-[4px] hover:bg-[#EBF2F7] transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-5 py-2.5 text-[15px] font-medium text-text-secondary hover:text-text hover:bg-background rounded-full active:scale-[0.98] transition-all whitespace-nowrap"
           >
             إلغاء
-          </button>
-          <button
-            type="submit"
-            className="min-h-[44px] px-5 py-2 text-[14px] font-medium text-white bg-[#1F4E79] border border-[#1F4E79] rounded-[4px] hover:bg-[#173B5C] transition-colors whitespace-nowrap"
-          >
-            حفظ
           </button>
         </div>
       </form>

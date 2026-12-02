@@ -1,15 +1,32 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { CurrencyCode } from '../../types';
-import { formatAmountPlain, formatNumber } from '../../utils/formatters';
+import { formatAmountPlain, formatNumber, formatPercentage } from '../../utils/formatters';
+import { IconChip, IconSlot } from './IconSlot';
 
 export const PIE_PALETTE = [
-  '#1F4E79',
-  '#2F7D4F',
-  '#8A5A00',
-  '#52606D',
-  '#3B7A9E',
-  '#6B8E6E',
+  'var(--color-primary)',
+  'var(--color-income)',
+  'var(--color-chart-peach)',
+  'var(--color-warning)',
+  'var(--color-purple)',
 ];
+
+const OTHER_COLOR = 'var(--color-chart-other)';
 
 export interface PieDatum {
   id: string;
@@ -26,6 +43,55 @@ interface PieChartCardProps {
   emptyHint?: string;
 }
 
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return reduced;
+}
+
+function useIsMobile(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  return isMobile;
+}
+
+function formatAxisCompact(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '−' : '';
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return `${sign}${Math.round(abs)}`;
+}
+
+function shortenMonthLabel(label: string): string {
+  const parts = label.split(' ');
+  return parts[0] || label;
+}
+
 export const PieChartCard: React.FC<PieChartCardProps> = ({
   title,
   subtitle,
@@ -34,215 +100,174 @@ export const PieChartCard: React.FC<PieChartCardProps> = ({
   emptyHint = 'أضف مصروفاً ليظهر التوزيع',
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showTable, setShowTable] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
 
   const total = data.reduce((acc, item) => acc + item.value, 0);
-  const activeItem = data.find((d) => d.id === selectedId) ?? null;
 
-  // Build SVG arc paths
-  const size = 220;
-  const cx = size / 2;
-  const cy = size / 2;
-  const radius = 86;
-  const innerRadius = 46;
-
-  let currentAngle = -Math.PI / 2;
-  const slices = data.map((item, idx) => {
-    const ratio = total > 0 ? item.value / total : 0;
-    const sweep = ratio * Math.PI * 2;
-    const startAngle = currentAngle;
-    const endAngle = currentAngle + sweep;
-    currentAngle = endAngle;
-
-    const color = PIE_PALETTE[idx % PIE_PALETTE.length];
-
-    if (data.length === 1) {
-      return {
+  // Max 5 colors per chart; group the rest under "أخرى"
+  const groupedData = useMemo(() => {
+    if (data.length <= 5) {
+      return data.map((item, idx) => ({
         ...item,
-        color,
-        isFullCircle: true,
-        d: '',
-      };
+        color:
+          item.label === 'أخرى'
+            ? OTHER_COLOR
+            : PIE_PALETTE[idx % PIE_PALETTE.length],
+      }));
     }
 
-    const x1 = cx + radius * Math.cos(startAngle);
-    const y1 = cy + radius * Math.sin(startAngle);
-    const x2 = cx + radius * Math.cos(endAngle);
-    const y2 = cy + radius * Math.sin(endAngle);
-
-    const ix1 = cx + innerRadius * Math.cos(endAngle);
-    const iy1 = cy + innerRadius * Math.sin(endAngle);
-    const ix2 = cx + innerRadius * Math.cos(startAngle);
-    const iy2 = cy + innerRadius * Math.sin(startAngle);
-
-    const largeArcFlag = sweep > Math.PI ? 1 : 0;
-    const d = [
-      `M ${x1} ${y1}`,
-      `A ${radius} ${radius} 0 ${largeArcFlag} 1 ${x2} ${y2}`,
-      `L ${ix1} ${iy1}`,
-      `A ${innerRadius} ${innerRadius} 0 ${largeArcFlag} 0 ${ix2} ${iy2}`,
-      'Z',
-    ].join(' ');
-
-    return {
+    const topFour = data.slice(0, 4).map((item, idx) => ({
       ...item,
-      color,
-      isFullCircle: false,
-      d,
-    };
-  });
+      color: PIE_PALETTE[idx],
+    }));
+    const rest = data.slice(4);
+    const restValue = rest.reduce((s, r) => s + r.value, 0);
+    const restPct = total > 0 ? (restValue / total) * 100 : 0;
+
+    return [
+      ...topFour,
+      {
+        id: 'grouped_other',
+        label: 'أخرى',
+        value: restValue,
+        percentage: restPct,
+        color: OTHER_COLOR,
+      },
+    ];
+  }, [data, total]);
+
+  const activeItem = groupedData.find((d) => d.id === selectedId) ?? null;
+
+  const textAlternative = useMemo(() => {
+    if (groupedData.length === 0) return `${title}: لا توجد بيانات`;
+    return `${title}: ${groupedData
+      .map((d) => `${d.label} ${formatPercentage(d.percentage, 1)}`)
+      .join('، ')}`;
+  }, [title, groupedData]);
 
   return (
-    <section className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#D9DEE3]">
+    <section
+      aria-label={textAlternative}
+      className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none h-full flex flex-col card-hover-lift"
+    >
+      <div className="flex items-start justify-between gap-3 pb-4 border-b border-border">
         <div>
-          <h2 className="text-[18px] font-bold text-[#1F2933] leading-[1.4]">{title}</h2>
-          {subtitle && <p className="text-[12px] text-[#52606D] mt-0.5">{subtitle}</p>}
+          <h2 className="text-[18px] font-semibold text-text leading-[1.4]">{title}</h2>
+          {subtitle && <p className="text-[13px] text-text-secondary mt-0.5">{subtitle}</p>}
         </div>
-        {data.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowTable((prev) => !prev)}
-            className="min-h-[44px] px-3 py-2 text-[14px] font-medium text-[#1F4E79] hover:bg-[#EBF2F7] rounded-[4px] transition-colors whitespace-nowrap"
-          >
-            {showTable ? 'إخفاء جدول القيم' : 'عرض جدول القيم'}
-          </button>
-        )}
+        <IconSlot name="chart-pie" size={20} tone="primary" />
       </div>
 
-      {data.length === 0 || total <= 0 ? (
-        <div className="h-[280px] lg:h-[320px] flex flex-col items-center justify-center text-center px-4">
-          <p className="text-[16px] font-medium text-[#1F2933]">لا توجد بيانات لعرضها</p>
-          <p className="text-[14px] text-[#52606D] mt-1">{emptyHint}</p>
+      {groupedData.length === 0 || total <= 0 ? (
+        <div className="min-h-[230px] md:min-h-[280px] flex flex-col items-center justify-center text-center px-4 py-6 gap-3">
+          <IconChip name="empty-reports" tone="primary" size="lg" />
+          <p className="text-[15px] font-medium text-text">لا توجد بيانات لعرضها</p>
+          <p className="text-[13px] text-text-secondary">{emptyHint}</p>
         </div>
       ) : (
-        <div className="pt-4">
-          <div className="h-[280px] lg:h-[320px] flex flex-col items-center justify-center">
-            <svg
-              viewBox={`0 0 ${size} ${size}`}
-              className="w-[210px] h-[210px] sm:w-[240px] sm:h-[240px]"
-              role="img"
-              aria-label={title}
-            >
-              {slices.map((slice) => {
-                const isSelected = selectedId === slice.id;
-                if (slice.isFullCircle) {
-                  return (
-                    <g
-                      key={slice.id}
-                      onClick={() => setSelectedId(isSelected ? null : slice.id)}
-                      className="cursor-pointer"
-                    >
-                      <circle cx={cx} cy={cy} r={radius} fill={slice.color} />
-                      <circle cx={cx} cy={cy} r={innerRadius} fill="#FFFFFF" />
-                    </g>
-                  );
-                }
-                return (
-                  <path
-                    key={slice.id}
-                    d={slice.d}
-                    fill={slice.color}
-                    stroke="#FFFFFF"
-                    strokeWidth={isSelected ? 3 : 1.5}
-                    opacity={selectedId && !isSelected ? 0.45 : 1}
-                    onClick={() => setSelectedId(isSelected ? null : slice.id)}
-                    className="cursor-pointer transition-opacity duration-150"
+        <div className="pt-4 flex-1 flex flex-col justify-between gap-4">
+          <div className="flex flex-col md:flex-row items-center gap-5">
+            <div className="relative w-full md:w-[52%] h-[220px] md:h-[260px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={groupedData}
+                    dataKey="value"
+                    nameKey="label"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius="58%"
+                    outerRadius="85%"
+                    paddingAngle={2}
+                    stroke="none"
+                    isAnimationActive={!reducedMotion}
+                    animationDuration={650}
+                    onClick={(entry) => {
+                      const clickedId = (entry as unknown as PieDatum)?.id;
+                      if (clickedId) {
+                        setSelectedId((prev) => (prev === clickedId ? null : clickedId));
+                      }
+                    }}
+                  >
+                    {groupedData.map((entry) => {
+                      const isSelected = selectedId === entry.id;
+                      return (
+                        <Cell
+                          key={entry.id}
+                          fill={entry.color}
+                          opacity={selectedId && !isSelected ? 0.45 : 1}
+                          className="cursor-pointer outline-none"
+                        />
+                      );
+                    })}
+                  </Pie>
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload || payload.length === 0) return null;
+                      const item = payload[0].payload as PieDatum;
+                      return (
+                        <div className="bg-text text-card text-[13px] rounded-[12px] px-3 py-2 shadow-sm">
+                          <div className="font-semibold">{item.label}</div>
+                          <div className="tabular-nums mt-0.5">
+                            {formatAmountPlain(item.value, currency)} ({formatPercentage(item.percentage, 1)})
+                          </div>
+                        </div>
+                      );
+                    }}
                   />
+                </PieChart>
+              </ResponsiveContainer>
+
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                <span className="text-[13px] text-text-secondary">الإجمالي</span>
+                <span className="text-[18px] font-bold text-text tabular-nums num-ltr mt-0.5">
+                  {formatNumber(total, 0)}
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full md:w-[48%] space-y-1.5">
+              {groupedData.map((item) => {
+                const isSelected = selectedId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedId(isSelected ? null : item.id)}
+                    className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-1.5 rounded-[12px] border text-start transition-colors ${
+                      isSelected
+                        ? 'bg-primary-soft border-primary/40'
+                        : 'bg-transparent border-transparent hover:bg-background'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: item.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="text-[15px] font-medium text-text truncate">
+                        {item.label}
+                      </span>
+                    </span>
+                    <span className="text-[13px] text-text-secondary tabular-nums num-ltr shrink-0">
+                      {formatPercentage(item.percentage, 1)}
+                    </span>
+                  </button>
                 );
               })}
-              <text
-                x={cx}
-                y={cy - 8}
-                textAnchor="middle"
-                className="fill-[#52606D] text-[11px] font-medium"
-              >
-                الإجمالي
-              </text>
-              <text
-                x={cx}
-                y={cy + 12}
-                textAnchor="middle"
-                className="fill-[#1F2933] text-[13px] font-bold tabular-nums"
-              >
-                {formatNumber(total, 0)}
-              </text>
-            </svg>
+            </div>
           </div>
 
           {activeItem && (
             <div
-              className="mb-4 p-3 bg-[#FAFAF7] border border-[#D9DEE3] rounded-[4px] text-[14px] text-[#1F2933] flex flex-wrap items-center justify-between gap-2"
+              className="px-4 py-2.5 bg-background border border-border rounded-[12px] text-[15px] text-text flex items-center justify-between gap-2"
               aria-live="polite"
             >
-              <span className="font-bold">{activeItem.label}</span>
-              <span className="tabular-nums">
-                {formatAmountPlain(activeItem.value, currency)} ({formatNumber(activeItem.percentage, 1)}%)
+              <span className="font-semibold">{activeItem.label}</span>
+              <span className="font-semibold tabular-nums">
+                {formatAmountPlain(activeItem.value, currency)} ({formatPercentage(activeItem.percentage, 1)})
               </span>
-            </div>
-          )}
-
-          {/* Textual legend with category, amount, and percentage */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#D9DEE3]">
-            {slices.map((slice) => {
-              const isSelected = selectedId === slice.id;
-              return (
-                <button
-                  key={slice.id}
-                  type="button"
-                  onClick={() => setSelectedId(isSelected ? null : slice.id)}
-                  className={`min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-[4px] border text-right transition-colors ${
-                    isSelected
-                      ? 'bg-[#EBF2F7] border-[#1F4E79]'
-                      : 'bg-white border-transparent hover:bg-[#FAFAF7]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-3 h-3 rounded-[2px] shrink-0"
-                      style={{ backgroundColor: slice.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="text-[14px] font-medium text-[#1F2933] truncate">
-                      {slice.label}
-                    </span>
-                  </span>
-                  <span className="text-[14px] text-[#52606D] tabular-nums whitespace-nowrap shrink-0">
-                    <span className="num-ltr">{formatNumber(slice.percentage, 1)}%</span>
-                    <span className="mx-1.5 text-[#D9DEE3]">|</span>
-                    <span className="num-ltr text-[#1F2933] font-medium">
-                      {formatAmountPlain(slice.value, currency)}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {showTable && (
-            <div className="mt-4 pt-4 border-t border-[#D9DEE3] overflow-x-auto">
-              <table className="w-full text-right border-collapse text-[14px]">
-                <thead>
-                  <tr className="border-b border-[#D9DEE3] text-[#52606D]">
-                    <th className="py-2 font-medium">التصنيف</th>
-                    <th className="py-2 font-medium">المبلغ</th>
-                    <th className="py-2 font-medium">النسبة</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((row) => (
-                    <tr key={row.id} className="border-b border-[#D9DEE3] last:border-b-0">
-                      <td className="py-2 text-[#1F2933]">{row.label}</td>
-                      <td className="py-2 text-[#1F2933] tabular-nums">
-                        <span className="num-ltr">{formatAmountPlain(row.value, currency)}</span>
-                      </td>
-                      <td className="py-2 text-[#52606D] tabular-nums">
-                        <span className="num-ltr">{formatNumber(row.percentage, 1)}%</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           )}
         </div>
@@ -273,193 +298,132 @@ export const BarChartCard: React.FC<BarChartCardProps> = ({
   currency,
   emptyHint = 'أضف عمليات دخل أو مصاريف لتظهر المقارنة الشهرية',
 }) => {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [showTable, setShowTable] = useState(false);
+  const isMobile = useIsMobile();
+  const reducedMotion = usePrefersReducedMotion();
+  const visibleData = isMobile && data.length > 4 ? data.slice(-4) : data;
+  const hasData = visibleData.some((d) => d.income > 0 || d.expense > 0);
 
-  const hasData = data.some((d) => d.income > 0 || d.expense > 0);
-  const maxVal = Math.max(100, ...data.flatMap((d) => [d.income, d.expense]));
-  const selectedItem = data.find((d) => d.monthKey === selectedKey) ?? null;
-
-  const chartHeight = 220;
-  const paddingTop = 20;
-  const paddingBottom = 42;
-  const paddingLeft = 16;
-  const paddingRight = 56;
-  const plotHeight = chartHeight - paddingTop - paddingBottom;
-
-  const groupWidth = Math.max(76, Math.min(112, 540 / Math.max(1, data.length)));
-  const svgWidth = Math.max(460, paddingLeft + paddingRight + data.length * groupWidth);
-
-  const yTicks = [0, 0.5, 1].map((ratio) => ({
-    value: maxVal * ratio,
-    y: paddingTop + plotHeight - ratio * plotHeight,
-  }));
+  const textAlternative = useMemo(() => {
+    if (!hasData) return `${title}: لا توجد بيانات`;
+    return `${title}: ${visibleData
+      .map(
+        (d) =>
+          `${d.label} دخل ${formatAmountPlain(d.income, currency)} مصاريف ${formatAmountPlain(d.expense, currency)}`
+      )
+      .join('؛ ')}`;
+  }, [hasData, title, visibleData, currency]);
 
   return (
-    <section className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#D9DEE3]">
+    <section
+      aria-label={textAlternative}
+      className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none h-full flex flex-col card-hover-lift"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-4 border-b border-border">
         <div>
-          <h2 className="text-[18px] font-bold text-[#1F2933] leading-[1.4]">{title}</h2>
-          {subtitle && <p className="text-[12px] text-[#52606D] mt-0.5">{subtitle}</p>}
+          <h2 className="text-[18px] font-semibold text-text leading-[1.4]">{title}</h2>
+          {subtitle && <p className="text-[13px] text-text-secondary mt-0.5">{subtitle}</p>}
         </div>
-        {hasData && (
-          <button
-            type="button"
-            onClick={() => setShowTable((prev) => !prev)}
-            className="min-h-[44px] px-3 py-2 text-[14px] font-medium text-[#1F4E79] hover:bg-[#EBF2F7] rounded-[4px] transition-colors whitespace-nowrap"
-          >
-            {showTable ? 'إخفاء جدول القيم' : 'عرض جدول القيم'}
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {hasData && (
+            <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-income" aria-hidden="true" />
+                <span>الدخل</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-expense" aria-hidden="true" />
+                <span>المصاريف</span>
+              </span>
+            </div>
+          )}
+          <IconSlot name="chart-bar" size={20} tone="primary" />
+        </div>
       </div>
 
       {!hasData ? (
-        <div className="h-[260px] lg:h-[320px] flex flex-col items-center justify-center text-center px-4">
-          <p className="text-[16px] font-medium text-[#1F2933]">لا توجد بيانات لعرضها</p>
-          <p className="text-[14px] text-[#52606D] mt-1">{emptyHint}</p>
+        <div className="min-h-[230px] md:min-h-[280px] flex flex-col items-center justify-center text-center px-4 py-6 gap-3">
+          <IconChip name="empty-reports" tone="primary" size="lg" />
+          <p className="text-[15px] font-medium text-text">لا توجد بيانات لعرضها</p>
+          <p className="text-[13px] text-text-secondary">{emptyHint}</p>
         </div>
       ) : (
-        <div className="pt-4">
-          <div className="flex items-center gap-6 pb-3 text-[14px] text-[#1F2933]">
-            <span className="inline-flex items-center gap-2">
-              <span className="w-3 h-3 rounded-[2px] bg-[#2F7D4F]" aria-hidden="true" />
-              <span>الدخل</span>
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="w-3 h-3 rounded-[2px] bg-[#B3402F]" aria-hidden="true" />
-              <span>المصاريف</span>
-            </span>
+        <div className="pt-4 flex-1 flex flex-col justify-between gap-4">
+          <div className="h-[230px] md:h-[270px] w-full" dir="ltr">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={visibleData.map((d) => ({ ...d, shortLabel: shortenMonthLabel(d.label) }))}
+                margin={{ top: 8, right: 8, left: 8, bottom: 0 }}
+                barGap={8}
+                barCategoryGap="24%"
+              >
+                <CartesianGrid stroke="var(--color-border)" strokeOpacity={0.6} vertical={false} />
+                <XAxis
+                  dataKey="shortLabel"
+                  reversed
+                  tick={{ fill: 'var(--color-text-secondary)', fontSize: 13 }}
+                  axisLine={{ stroke: 'var(--color-border)' }}
+                  tickLine={false}
+                />
+                <YAxis
+                  orientation="right"
+                  tick={{ fill: 'var(--color-text-secondary)', fontSize: 13 }}
+                  tickFormatter={formatAxisCompact}
+                  axisLine={false}
+                  tickLine={false}
+                  width={48}
+                />
+                <Tooltip
+                  cursor={{ fill: 'var(--color-background)', opacity: 0.7 }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0].payload as MonthlyBarDatum;
+                    return (
+                      <div dir="rtl" className="bg-text text-card text-[13px] rounded-[12px] px-3.5 py-2.5 space-y-1 shadow-sm">
+                        <div className="font-semibold">{row.label}</div>
+                        <div className="tabular-nums">الدخل: {formatAmountPlain(row.income, currency)}</div>
+                        <div className="tabular-nums">المصاريف: {formatAmountPlain(row.expense, currency)}</div>
+                      </div>
+                    );
+                  }}
+                />
+                <Bar
+                  dataKey="income"
+                  name="الدخل"
+                  fill="var(--color-income)"
+                  radius={[8, 8, 0, 0]}
+                  maxBarSize={26}
+                  isAnimationActive={!reducedMotion}
+                  animationDuration={700}
+                />
+                <Bar
+                  dataKey="expense"
+                  name="المصاريف"
+                  fill="var(--color-expense)"
+                  radius={[8, 8, 0, 0]}
+                  maxBarSize={26}
+                  isAnimationActive={!reducedMotion}
+                  animationDuration={700}
+                />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
 
-          <div className="h-[260px] lg:h-[276px] overflow-x-auto">
-            <svg
-              width={svgWidth}
-              height={chartHeight}
-              viewBox={`0 0 ${svgWidth} ${chartHeight}`}
-              className="min-w-full"
-              role="img"
-              aria-label={title}
-            >
-              {yTicks.map((tick, idx) => (
-                <g key={idx}>
-                  <line
-                    x1={paddingLeft}
-                    x2={svgWidth - paddingRight}
-                    y1={tick.y}
-                    y2={tick.y}
-                    stroke="#E5E9EE"
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={svgWidth - paddingRight + 8}
-                    y={tick.y + 4}
-                    textAnchor="start"
-                    className="fill-[#52606D] text-[11px] tabular-nums"
-                  >
-                    {formatNumber(tick.value, 0)}
-                  </text>
-                </g>
-              ))}
-
-              {data.map((item, idx) => {
-                const gx = paddingLeft + idx * groupWidth + groupWidth / 2;
-                const barWidth = 18;
-                const barGap = 6;
-                const incH = (item.income / maxVal) * plotHeight;
-                const expH = (item.expense / maxVal) * plotHeight;
-                const isSelected = selectedKey === item.monthKey;
-
-                return (
-                  <g
-                    key={item.monthKey}
-                    onClick={() => setSelectedKey(isSelected ? null : item.monthKey)}
-                    className="cursor-pointer"
-                  >
-                    <rect
-                      x={gx - groupWidth / 2 + 4}
-                      y={paddingTop}
-                      width={groupWidth - 8}
-                      height={plotHeight + 28}
-                      fill={isSelected ? '#EBF2F7' : 'transparent'}
-                      rx={4}
-                    />
-                    {/* Income bar */}
-                    <rect
-                      x={gx - barWidth - barGap / 2}
-                      y={paddingTop + plotHeight - incH}
-                      width={barWidth}
-                      height={Math.max(incH, item.income > 0 ? 2 : 0)}
-                      fill="#2F7D4F"
-                      rx={2}
-                    />
-                    {/* Expense bar */}
-                    <rect
-                      x={gx + barGap / 2}
-                      y={paddingTop + plotHeight - expH}
-                      width={barWidth}
-                      height={Math.max(expH, item.expense > 0 ? 2 : 0)}
-                      fill="#B3402F"
-                      rx={2}
-                    />
-                    <text
-                      x={gx}
-                      y={paddingTop + plotHeight + 22}
-                      textAnchor="middle"
-                      className={`text-[11px] ${
-                        isSelected ? 'fill-[#1F4E79] font-bold' : 'fill-[#52606D]'
-                      }`}
-                    >
-                      {item.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-
-          {selectedItem && (
-            <div
-              className="mt-2 p-3 bg-[#FAFAF7] border border-[#D9DEE3] rounded-[4px] text-[14px] text-[#1F2933] flex flex-wrap items-center justify-between gap-3"
-              aria-live="polite"
-            >
-              <span className="font-bold">{selectedItem.label}</span>
-              <div className="flex flex-wrap items-center gap-4 tabular-nums">
-                <span className="text-[#2F7D4F]">
-                  الدخل: <span className="num-ltr font-bold">{formatAmountPlain(selectedItem.income, currency)}</span>
-                </span>
-                <span className="text-[#B3402F]">
-                  المصاريف: <span className="num-ltr font-bold">{formatAmountPlain(selectedItem.expense, currency)}</span>
-                </span>
+          {/* Text summary beside/below chart so meaning never depends on color alone */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-3 border-t border-border text-[13px]">
+            {visibleData.slice(-3).map((item) => (
+              <div key={item.monthKey} className="bg-background rounded-[12px] px-3 py-2 space-y-0.5">
+                <div className="font-medium text-text-secondary">{item.label}</div>
+                <div className="flex items-center justify-between gap-2 tabular-nums">
+                  <span className="text-income-text font-semibold num-ltr">
+                    +{formatNumber(item.income, 0)}
+                  </span>
+                  <span className="text-expense-text font-semibold num-ltr">
+                    −{formatNumber(item.expense, 0)}
+                  </span>
+                </div>
               </div>
-            </div>
-          )}
-
-          {showTable && (
-            <div className="mt-4 pt-4 border-t border-[#D9DEE3] overflow-x-auto">
-              <table className="w-full text-right border-collapse text-[14px]">
-                <thead>
-                  <tr className="border-b border-[#D9DEE3] text-[#52606D]">
-                    <th className="py-2 font-medium">الشهر</th>
-                    <th className="py-2 font-medium">الدخل</th>
-                    <th className="py-2 font-medium">المصاريف</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((row) => (
-                    <tr key={row.monthKey} className="border-b border-[#D9DEE3] last:border-b-0">
-                      <td className="py-2 text-[#1F2933]">{row.label}</td>
-                      <td className="py-2 text-[#2F7D4F] tabular-nums">
-                        <span className="num-ltr">{formatAmountPlain(row.income, currency)}</span>
-                      </td>
-                      <td className="py-2 text-[#B3402F] tabular-nums">
-                        <span className="num-ltr">{formatAmountPlain(row.expense, currency)}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
       )}
     </section>
@@ -485,196 +449,104 @@ export const LineChartCard: React.FC<LineChartCardProps> = ({
   data,
   currency,
 }) => {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [showTable, setShowTable] = useState(false);
-
+  const reducedMotion = usePrefersReducedMotion();
   const hasData = data.length > 0;
-  const selectedItem = data.find((d) => d.monthKey === selectedKey) ?? null;
 
-  const chartHeight = 250;
-  const paddingTop = 24;
-  const paddingBottom = 40;
-  const paddingLeft = 24;
-  const paddingRight = 68;
-  const plotHeight = chartHeight - paddingTop - paddingBottom;
-
-  const minVal = Math.min(0, ...data.map((d) => d.balance));
-  const maxVal = Math.max(0, ...data.map((d) => d.balance));
-  const span = Math.max(100, maxVal - minVal);
-  const adjustedMax = maxVal === minVal ? maxVal + 100 : maxVal + span * 0.1;
-  const adjustedMin = maxVal === minVal ? minVal - 100 : minVal - span * 0.1;
-  const totalSpan = Math.max(1, adjustedMax - adjustedMin);
-
-  const valueToY = (val: number) =>
-    paddingTop + ((adjustedMax - val) / totalSpan) * plotHeight;
-
-  const zeroY = valueToY(0);
-  const pointStep = Math.max(76, 840 / Math.max(1, data.length));
-  const svgWidth = Math.max(520, paddingLeft + paddingRight + Math.max(0, data.length - 1) * pointStep + 60);
-
-  const points = data.map((item, idx) => {
-    const x =
-      data.length === 1
-        ? (paddingLeft + (svgWidth - paddingRight)) / 2
-        : paddingLeft + 30 + idx * pointStep;
-    const y = valueToY(item.balance);
-    return { ...item, x, y };
-  });
-
-  const polylinePoints = points.map((p) => `${p.x},${p.y}`).join(' ');
+  const textAlternative = useMemo(() => {
+    if (!hasData) return `${title}: لا توجد بيانات`;
+    return `${title}: ${data
+      .map((d) => `${d.label} ${formatAmountPlain(d.balance, currency)}`)
+      .join('؛ ')}`;
+  }, [hasData, title, data, currency]);
 
   return (
-    <section className="bg-white border border-[#D9DEE3] rounded-[8px] p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#D9DEE3]">
+    <section
+      aria-label={textAlternative}
+      className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift"
+    >
+      <div className="flex items-start justify-between gap-3 pb-4 border-b border-border">
         <div>
-          <h2 className="text-[18px] font-bold text-[#1F2933] leading-[1.4]">{title}</h2>
-          {subtitle && <p className="text-[12px] text-[#52606D] mt-0.5">{subtitle}</p>}
+          <h2 className="text-[18px] font-semibold text-text leading-[1.4]">{title}</h2>
+          {subtitle && <p className="text-[13px] text-text-secondary mt-0.5">{subtitle}</p>}
         </div>
-        {hasData && (
-          <button
-            type="button"
-            onClick={() => setShowTable((prev) => !prev)}
-            className="min-h-[44px] px-3 py-2 text-[14px] font-medium text-[#1F4E79] hover:bg-[#EBF2F7] rounded-[4px] transition-colors whitespace-nowrap"
-          >
-            {showTable ? 'إخفاء جدول القيم' : 'عرض جدول القيم'}
-          </button>
-        )}
+        <IconSlot name="chart-line" size={20} tone="primary" />
       </div>
 
       {!hasData ? (
-        <div className="h-[280px] flex flex-col items-center justify-center text-center px-4">
-          <p className="text-[16px] font-medium text-[#1F2933]">لا توجد بيانات لعرضها</p>
-          <p className="text-[14px] text-[#52606D] mt-1">اختر نطاقاً يحتوي على عمليات ليظهر تطور الرصيد</p>
+        <div className="min-h-[230px] md:min-h-[280px] flex flex-col items-center justify-center text-center px-4 py-6 gap-3">
+          <IconChip name="empty-reports" tone="primary" size="lg" />
+          <p className="text-[15px] font-medium text-text">لا توجد بيانات لعرضها</p>
+          <p className="text-[13px] text-text-secondary">اختر نطاقاً يحتوي على عمليات ليظهر تطور الرصيد</p>
         </div>
       ) : (
-        <div className="pt-4">
-          <div className="h-[280px] overflow-x-auto">
-            <svg
-              width={svgWidth}
-              height={chartHeight}
-              viewBox={`0 0 ${svgWidth} ${chartHeight}`}
-              className="min-w-full"
-              role="img"
-              aria-label={title}
-            >
-              {/* Zero reference line with explicit text label */}
-              <line
-                x1={paddingLeft}
-                x2={svgWidth - paddingRight}
-                y1={zeroY}
-                y2={zeroY}
-                stroke="#52606D"
-                strokeWidth={1.5}
-                strokeDasharray="4 4"
-              />
-              <text
-                x={svgWidth - paddingRight + 8}
-                y={zeroY + 4}
-                textAnchor="start"
-                className="fill-[#52606D] text-[11px] font-medium"
+        <div className="pt-4 space-y-4">
+          <div className="h-[230px] md:h-[280px] w-full" dir="ltr">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={data.map((d) => ({ ...d, shortLabel: shortenMonthLabel(d.label) }))}
+                margin={{ top: 10, right: 12, left: 12, bottom: 0 }}
               >
-                خط الصفر (0)
-              </text>
-
-              {/* Max and min reference ticks */}
-              <text
-                x={svgWidth - paddingRight + 8}
-                y={paddingTop + 4}
-                textAnchor="start"
-                className="fill-[#52606D] text-[11px] tabular-nums"
-              >
-                {formatNumber(adjustedMax, 0)}
-              </text>
-              <text
-                x={svgWidth - paddingRight + 8}
-                y={paddingTop + plotHeight}
-                textAnchor="start"
-                className="fill-[#52606D] text-[11px] tabular-nums"
-              >
-                {adjustedMin < 0 ? `-${formatNumber(adjustedMin, 0)}` : formatNumber(adjustedMin, 0)}
-              </text>
-
-              {points.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#1F4E79"
-                  strokeWidth={2.5}
-                  points={polylinePoints}
+                <CartesianGrid stroke="var(--color-border)" strokeOpacity={0.6} vertical={false} />
+                <XAxis
+                  dataKey="shortLabel"
+                  reversed
+                  tick={{ fill: 'var(--color-text-secondary)', fontSize: 13 }}
+                  axisLine={{ stroke: 'var(--color-border)' }}
+                  tickLine={false}
                 />
-              )}
-
-              {points.map((pt) => {
-                const isSelected = selectedKey === pt.monthKey;
-                const pointColor = pt.balance < 0 ? '#B3402F' : '#1F4E79';
-                return (
-                  <g
-                    key={pt.monthKey}
-                    onClick={() => setSelectedKey(isSelected ? null : pt.monthKey)}
-                    className="cursor-pointer"
-                  >
-                    <circle cx={pt.x} cy={pt.y} r={18} fill="transparent" />
-                    <circle
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={isSelected ? 7 : 5}
-                      fill={pointColor}
-                      stroke="#FFFFFF"
-                      strokeWidth={2}
-                    />
-                    <text
-                      x={pt.x}
-                      y={paddingTop + plotHeight + 24}
-                      textAnchor="middle"
-                      className={`text-[11px] ${
-                        isSelected ? 'fill-[#1F4E79] font-bold' : 'fill-[#52606D]'
-                      }`}
-                    >
-                      {pt.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+                <YAxis
+                  orientation="right"
+                  tick={{ fill: 'var(--color-text-secondary)', fontSize: 13 }}
+                  tickFormatter={formatAxisCompact}
+                  axisLine={false}
+                  tickLine={false}
+                  width={52}
+                />
+                <ReferenceLine y={0} stroke="var(--color-text-secondary)" strokeDasharray="4 4" />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0].payload as BalanceLineDatum;
+                    return (
+                      <div dir="rtl" className="bg-text text-card text-[13px] rounded-[12px] px-3.5 py-2.5 space-y-1 shadow-sm">
+                        <div className="font-semibold">{row.label}</div>
+                        <div className="tabular-nums">
+                          الرصيد: {formatAmountPlain(row.balance, currency)}
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="balance"
+                  stroke="var(--color-primary)"
+                  strokeWidth={2.5}
+                  fill="var(--color-primary)"
+                  fillOpacity={0.12}
+                  dot={{ r: 4, fill: 'var(--color-primary)', stroke: 'var(--color-card)', strokeWidth: 2 }}
+                  activeDot={{ r: 6, fill: 'var(--color-primary-strong)', stroke: 'var(--color-card)', strokeWidth: 2 }}
+                  isAnimationActive={!reducedMotion}
+                  animationDuration={750}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
 
-          {selectedItem && (
-            <div
-              className="mt-2 p-3 bg-[#FAFAF7] border border-[#D9DEE3] rounded-[4px] text-[14px] text-[#1F2933] flex flex-wrap items-center justify-between gap-2"
-              aria-live="polite"
-            >
-              <span className="font-bold">{selectedItem.label}</span>
-              <span className={selectedItem.balance < 0 ? 'text-[#B3402F] font-bold' : 'text-[#1F2933] font-bold'}>
-                الرصيد: <span className="num-ltr">{formatAmountPlain(selectedItem.balance, currency)}</span>
-              </span>
-            </div>
-          )}
-
-          {showTable && (
-            <div className="mt-4 pt-4 border-t border-[#D9DEE3] overflow-x-auto">
-              <table className="w-full text-right border-collapse text-[14px]">
-                <thead>
-                  <tr className="border-b border-[#D9DEE3] text-[#52606D]">
-                    <th className="py-2 font-medium">الشهر</th>
-                    <th className="py-2 font-medium">الرصيد</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((row) => (
-                    <tr key={row.monthKey} className="border-b border-[#D9DEE3] last:border-b-0">
-                      <td className="py-2 text-[#1F2933]">{row.label}</td>
-                      <td
-                        className={`py-2 font-medium tabular-nums ${
-                          row.balance < 0 ? 'text-[#B3402F]' : 'text-[#1F2933]'
-                        }`}
-                      >
-                        <span className="num-ltr">{formatAmountPlain(row.balance, currency)}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <div className="flex flex-wrap gap-2 pt-3 border-t border-border text-[13px]">
+            {data.map((pt) => (
+              <div key={pt.monthKey} className="bg-background rounded-[12px] px-3 py-1.5 flex items-center gap-2">
+                <span className="text-text-secondary">{pt.label}:</span>
+                <span
+                  className={`font-semibold tabular-nums num-ltr ${
+                    pt.balance < 0 ? 'text-expense-text' : 'text-text'
+                  }`}
+                >
+                  {formatAmountPlain(pt.balance, currency)}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </section>

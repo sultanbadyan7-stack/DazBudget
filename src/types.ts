@@ -58,10 +58,12 @@ export interface Subscription {
 
 export type CurrencyCode = 'SAR' | 'AED' | 'EGP' | 'KWD' | 'JOD' | 'USD' | 'EUR';
 export type DateFormatPattern = 'YYYY-MM-DD' | 'DD/MM/YYYY' | 'DD-MM-YYYY' | 'D MMMM YYYY';
+export type ThemeMode = 'light' | 'dark';
 
 export interface AppSettings {
   currency: CurrencyCode;
   dateFormat: DateFormatPattern;
+  theme?: ThemeMode;
 }
 
 export interface AppState {

@@ -11,10 +11,10 @@ export const CURRENCY_OPTIONS: { code: CurrencyCode; symbol: string; label: stri
 ];
 
 export const DATE_FORMAT_OPTIONS: { pattern: DateFormatPattern; label: string }[] = [
+  { pattern: 'D MMMM YYYY', label: 'يوم اسم_الشهر سنة' },
   { pattern: 'YYYY-MM-DD', label: 'سنة-شهر-يوم' },
   { pattern: 'DD/MM/YYYY', label: 'يوم/شهر/سنة' },
   { pattern: 'DD-MM-YYYY', label: 'يوم-شهر-سنة' },
-  { pattern: 'D MMMM YYYY', label: 'يوم اسم_الشهر سنة' },
 ];
 
 const ARABIC_MONTHS = [
@@ -51,7 +51,7 @@ export function formatAmountParts(
 ): { sign: string; numeric: string; symbol: string; fullLtr: string } {
   const safe = Number.isFinite(value) ? value : 0;
   const isNeg = safe < 0;
-  const sign = isNeg ? '-' : options?.forceSign && safe > 0 ? '+' : '';
+  const sign = isNeg ? '−' : options?.forceSign && safe > 0 ? '+' : '';
   const numeric = formatNumber(safe, 2);
   const symbol = getCurrencySymbol(currency);
   return {
@@ -62,9 +62,17 @@ export function formatAmountParts(
   };
 }
 
-export function formatAmountPlain(value: number, currency: CurrencyCode): string {
-  const { sign, numeric, symbol } = formatAmountParts(value, currency);
+export function formatAmountPlain(
+  value: number,
+  currency: CurrencyCode,
+  options?: { forceSign?: boolean }
+): string {
+  const { sign, numeric, symbol } = formatAmountParts(value, currency, options);
   return `${sign}${numeric} ${symbol}`;
+}
+
+export function formatPercentage(value: number, decimals = 0): string {
+  return `${formatNumber(value, decimals)}%`;
 }
 
 export function toISODate(date: Date): string {
@@ -97,23 +105,46 @@ export function addYearsISO(iso: string, years: number): string {
   return addMonthsISO(iso, years * 12);
 }
 
-export function formatDate(iso: string, pattern: DateFormatPattern): string {
+export function formatDate(
+  iso: string,
+  pattern: DateFormatPattern = 'D MMMM YYYY',
+  options?: { dropCurrentYear?: boolean }
+): string {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
   const [y, m, d] = iso.split('-');
   const monthIdx = Number(m) - 1;
   const dayNum = Number(d);
+  const currentYear = String(new Date().getFullYear());
+
   switch (pattern) {
+    case 'D MMMM YYYY': {
+      const monthName = ARABIC_MONTHS[monthIdx] ?? m;
+      if (options?.dropCurrentYear && y === currentYear) {
+        return `${dayNum} ${monthName}`;
+      }
+      return `${dayNum} ${monthName} ${y}`;
+    }
     case 'YYYY-MM-DD':
       return `${y}-${m}-${d}`;
     case 'DD/MM/YYYY':
       return `${d}/${m}/${y}`;
     case 'DD-MM-YYYY':
       return `${d}-${m}-${y}`;
-    case 'D MMMM YYYY':
-      return `${dayNum} ${ARABIC_MONTHS[monthIdx] ?? m} ${y}`;
     default:
-      return `${y}-${m}-${d}`;
+      return `${dayNum} ${ARABIC_MONTHS[monthIdx] ?? m} ${y}`;
   }
+}
+
+export function formatRelativeDate(iso: string): string {
+  const today = getTodayISO();
+  const diff = daysBetweenISO(today, iso);
+  if (diff === 0) return 'اليوم';
+  if (diff > 0 && diff <= 7) return `بعد ${diff} ${diff === 1 ? 'يوم' : diff === 2 ? 'يومين' : 'أيام'}`;
+  if (diff < 0) {
+    const abs = Math.abs(diff);
+    return `متأخر ${abs} ${abs === 1 ? 'يوم' : abs === 2 ? 'يومين' : abs <= 10 ? 'أيام' : 'يوماً'}`;
+  }
+  return formatDate(iso, 'D MMMM YYYY', { dropCurrentYear: true });
 }
 
 export function getMonthKey(iso: string): string {
@@ -136,6 +167,12 @@ export function getPreviousMonthKeys(anchorMonthKey: string, count: number): str
     result.push(`${yy}-${mm}`);
   }
   return result;
+}
+
+export function getAdjacentMonthKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export function daysBetweenISO(fromISO: string, toISO: string): number {

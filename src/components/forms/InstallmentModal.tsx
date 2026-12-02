@@ -90,13 +90,13 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
       nextErrors.name = 'أدخل اسم القسط';
     }
     if (!totalAmount.trim() || Number.isNaN(numTotal) || numTotal <= 0) {
-      nextErrors.totalAmount = 'أدخل مبلغاً أكبر من صفر';
+      nextErrors.totalAmount = 'أدخل مبلغاً صحيحاً';
     }
     if (!count.trim() || !Number.isInteger(numCount) || numCount <= 0) {
       nextErrors.count = 'عدد الأقساط يجب أن يكون رقماً صحيحاً أكبر من صفر';
     }
     if (!monthlyAmount.trim() || Number.isNaN(numMonthly) || numMonthly <= 0) {
-      nextErrors.monthlyAmount = 'أدخل مبلغاً شهرياً أكبر من صفر';
+      nextErrors.monthlyAmount = 'أدخل مبلغاً شهرياً صحيحاً';
     }
     if (!startDate.trim()) {
       nextErrors.startDate = 'اختر تاريخاً';
@@ -129,10 +129,10 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
       title={editingItem ? 'تعديل قسط' : 'إضافة قسط'}
       initialFocusRef={nameRef}
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <div>
-          <label htmlFor="inst-name" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            الاسم <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="inst-name" className="block text-[13px] font-medium text-text mb-2">
+            الاسم <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={nameRef}
@@ -142,21 +142,21 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
             onChange={(e) => setName(e.target.value)}
             aria-invalid={Boolean(errors.name)}
             aria-describedby={errors.name ? 'inst-name-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] bg-white border rounded-[4px] focus:outline-none focus:border-[#1F4E79] ${
-              errors.name ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] bg-card border rounded-[12px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.name ? 'border-expense' : 'border-border'
             }`}
             placeholder="مثال: قسط الجهاز"
           />
           {errors.name && (
-            <p id="inst-name-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="inst-name-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.name}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="inst-total" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            المبلغ الكلي <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="inst-total" className="block text-[13px] font-medium text-text mb-2">
+            المبلغ الكلي <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={totalRef}
@@ -170,21 +170,21 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
             onChange={(e) => setTotalAmount(e.target.value)}
             aria-invalid={Boolean(errors.totalAmount)}
             aria-describedby={errors.totalAmount ? 'inst-total-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-left bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.totalAmount ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-end bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.totalAmount ? 'border-expense' : 'border-border'
             }`}
             placeholder="0.00"
           />
           {errors.totalAmount && (
-            <p id="inst-total-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="inst-total-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.totalAmount}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="inst-count" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            عدد الأقساط <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="inst-count" className="block text-[13px] font-medium text-text mb-2">
+            عدد الأقساط <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={countRef}
@@ -198,21 +198,21 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
             onChange={(e) => setCount(e.target.value)}
             aria-invalid={Boolean(errors.count)}
             aria-describedby={errors.count ? 'inst-count-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-left bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.count ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-end bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.count ? 'border-expense' : 'border-border'
             }`}
             placeholder="12"
           />
           {errors.count && (
-            <p id="inst-count-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="inst-count-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.count}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="inst-monthly" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            المبلغ الشهري <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="inst-monthly" className="block text-[13px] font-medium text-text mb-2">
+            المبلغ الشهري <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={monthlyRef}
@@ -229,21 +229,21 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
             }}
             aria-invalid={Boolean(errors.monthlyAmount)}
             aria-describedby={errors.monthlyAmount ? 'inst-monthly-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-left bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.monthlyAmount ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-end bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.monthlyAmount ? 'border-expense' : 'border-border'
             }`}
             placeholder="يُقترح تلقائياً ويمكن تعديله"
           />
           {errors.monthlyAmount && (
-            <p id="inst-monthly-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="inst-monthly-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.monthlyAmount}
             </p>
           )}
         </div>
 
         <div>
-          <label htmlFor="inst-start" className="block text-[14px] font-medium text-[#1F2933] mb-1.5">
-            تاريخ البداية <span className="text-[#52606D] font-normal">(مطلوب)</span>
+          <label htmlFor="inst-start" className="block text-[13px] font-medium text-text mb-2">
+            تاريخ البداية <span className="text-text-secondary font-normal">(مطلوب)</span>
           </label>
           <input
             ref={startDateRef}
@@ -254,30 +254,30 @@ export const InstallmentModal: React.FC<InstallmentModalProps> = ({
             onChange={(e) => setStartDate(e.target.value)}
             aria-invalid={Boolean(errors.startDate)}
             aria-describedby={errors.startDate ? 'inst-start-error' : undefined}
-            className={`w-full min-h-[44px] px-3 py-2 text-[14px] text-right bg-white border rounded-[4px] tabular-nums focus:outline-none focus:border-[#1F4E79] ${
-              errors.startDate ? 'border-[#B3402F]' : 'border-[#D9DEE3]'
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-[15px] text-start bg-card border rounded-[12px] tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
+              errors.startDate ? 'border-expense' : 'border-border'
             }`}
           />
           {errors.startDate && (
-            <p id="inst-start-error" role="alert" className="mt-1 text-[12px] text-[#B3402F]">
+            <p id="inst-start-error" role="alert" className="mt-1.5 text-[13px] text-expense-text">
               {errors.startDate}
             </p>
           )}
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#D9DEE3]">
+        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-border">
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 py-2.5 text-[15px] font-medium text-primary-on-strong bg-primary-strong rounded-full hover:opacity-90 active:scale-[0.98] transition-all whitespace-nowrap"
+          >
+            حفظ
+          </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 text-[14px] font-medium text-[#1F4E79] bg-white border border-[#1F4E79] rounded-[4px] hover:bg-[#EBF2F7] transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-5 py-2.5 text-[15px] font-medium text-text-secondary hover:text-text hover:bg-background rounded-full active:scale-[0.98] transition-all whitespace-nowrap"
           >
             إلغاء
-          </button>
-          <button
-            type="submit"
-            className="min-h-[44px] px-5 py-2 text-[14px] font-medium text-white bg-[#1F4E79] border border-[#1F4E79] rounded-[4px] hover:bg-[#173B5C] transition-colors whitespace-nowrap"
-          >
-            حفظ
           </button>
         </div>
       </form>

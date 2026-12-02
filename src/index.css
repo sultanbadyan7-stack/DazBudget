@@ -1,37 +1,94 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --color-background: #FBF8F3;
+  --color-card: #FFFFFF;
+  --color-border: #EAE4DA;
+  --color-text: #1F2A2E;
+  --color-text-secondary: #5F6B70;
+  --color-primary: #0F9D8A;
+  --color-primary-strong: #0B7F70;
+  --color-primary-on-strong: #FFFFFF;
+  --color-primary-soft: #E3F5F2;
+  --color-income: #2E9E5B;
+  --color-income-text: #1F7A45;
+  --color-income-soft: #E4F4EA;
+  --color-expense: #E5594F;
+  --color-expense-text: #C2362D;
+  --color-expense-soft: #FCE9E7;
+  --color-warning: #F2A93B;
+  --color-warning-text: #8A5A00;
+  --color-warning-soft: #FDF1DC;
+  --color-purple: #7C6BC4;
+  --color-chart-peach: #FF8A6B;
+  --color-chart-other: #B8BEC2;
+}
+
+.dark {
+  --color-background: #171A1C;
+  --color-card: #22262A;
+  --color-border: #343A40;
+  --color-text: #F3EFE8;
+  --color-text-secondary: #A9B1B5;
+  --color-primary: #2CC3AE;
+  --color-primary-strong: #2CC3AE;
+  --color-primary-on-strong: #0E1B19;
+  --color-primary-soft: #1B3A37;
+  --color-income: #4CC37E;
+  --color-income-text: #4CC37E;
+  --color-income-soft: #1C3326;
+  --color-expense: #FF7A70;
+  --color-expense-text: #FF7A70;
+  --color-expense-soft: #3D2523;
+  --color-warning: #F6BC5E;
+  --color-warning-text: #F6BC5E;
+  --color-warning-soft: #3A2F1A;
+  --color-purple: #A596E8;
+  --color-chart-peach: #FF8A6B;
+  --color-chart-other: #B8BEC2;
+}
+
+@theme inline {
+  --color-background: var(--color-background);
+  --color-card: var(--color-card);
+  --color-border: var(--color-border);
+  --color-text: var(--color-text);
+  --color-text-secondary: var(--color-text-secondary);
+  --color-primary: var(--color-primary);
+  --color-primary-strong: var(--color-primary-strong);
+  --color-primary-on-strong: var(--color-primary-on-strong);
+  --color-primary-soft: var(--color-primary-soft);
+  --color-income: var(--color-income);
+  --color-income-text: var(--color-income-text);
+  --color-income-soft: var(--color-income-soft);
+  --color-expense: var(--color-expense);
+  --color-expense-text: var(--color-expense-text);
+  --color-expense-soft: var(--color-expense-soft);
+  --color-warning: var(--color-warning);
+  --color-warning-text: var(--color-warning-text);
+  --color-warning-soft: var(--color-warning-soft);
+  --color-purple: var(--color-purple);
+  --color-chart-peach: var(--color-chart-peach);
+  --color-chart-other: var(--color-chart-other);
+
+  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
 
 @layer base {
-  :root {
-    --bg-canvas: #FAFAF7;
-    --bg-surface: #FFFFFF;
-    --text-primary: #1F2933;
-    --text-secondary: #52606D;
-    --border-hairline: #D9DEE3;
-    --accent-primary: #1F4E79;
-    --accent-primary-hover: #173B5C;
-    --accent-light: #EBF2F7;
-    --income-color: #2F7D4F;
-    --income-bg: #EFF7F2;
-    --expense-color: #B3402F;
-    --expense-bg: #FDF2F0;
-    --warning-color: #8A5A00;
-    --warning-bg: #FEF9EC;
-    --warning-border: #E9CFA0;
-  }
-
   html {
     font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background-color: #FAFAF7;
-    color: #1F2933;
-    line-height: 1.7;
+    background-color: var(--color-background);
+    color: var(--color-text);
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     margin: 0;
-    background-color: #FAFAF7;
-    color: #1F2933;
+    background-color: var(--color-background);
+    color: var(--color-text);
     overflow-x: hidden;
   }
 
@@ -47,7 +104,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #1F4E79;
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
 }
@@ -63,6 +120,86 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes modalScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes progressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes spinSlow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-modal-in {
+  animation: sheetSlideUp 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 768px) {
+  .animate-modal-in {
+    animation: modalScaleIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.animate-toast-in {
+  animation: toastSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-progress-fill {
+  transform-origin: right center;
+  animation: progressFill 650ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-spinner {
+  animation: spinSlow 800ms linear infinite;
+}
+
+@media (hover: hover) {
+  .card-hover-lift {
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
+  }
+  .card-hover-lift:hover {
+    transform: translateY(-2px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -71,5 +208,9 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .card-hover-lift:hover {
+    transform: none;
   }
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { IconSlot } from './IconSlot';
 
 interface ModalProps {
   isOpen: boolean;
@@ -14,7 +15,7 @@ export const Modal: React.FC<ModalProps> = ({
   onClose,
   title,
   children,
-  maxWidthClass = 'sm:max-w-[480px]',
+  maxWidthClass = 'md:max-w-[560px]',
   initialFocusRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -87,7 +88,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1F2933]/40 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40 p-0 md:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -100,21 +101,22 @@ export const Modal: React.FC<ModalProps> = ({
       <div
         ref={containerRef}
         tabIndex={-1}
-        className={`w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto bg-white border border-[#D9DEE3] rounded-t-[12px] sm:rounded-[12px] shadow-[0_12px_32px_rgba(31,41,51,0.14)] p-4 sm:p-6`}
+        className={`w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto bg-card border border-border rounded-t-[20px] md:rounded-[20px] shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none p-4 md:p-6 animate-modal-in`}
       >
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#D9DEE3]">
-          <h2 id="modal-title" className="text-[18px] font-bold text-[#1F2933] leading-[1.4]">
+        <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
+          <h2 id="modal-title" className="text-[18px] font-semibold text-text leading-[1.4]">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] px-3 py-2 text-[14px] font-medium text-[#52606D] hover:text-[#1F2933] hover:bg-[#FAFAF7] rounded-[4px] border border-transparent transition-colors whitespace-nowrap shrink-0"
+            aria-label="إغلاق"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-text-secondary hover:text-text hover:bg-background rounded-full active:scale-95 transition-all shrink-0"
           >
-            إغلاق
+            <IconSlot name="close" size={20} />
           </button>
         </div>
-        <div className="pt-4">{children}</div>
+        <div className="pt-5">{children}</div>
       </div>
     </div>
   );
