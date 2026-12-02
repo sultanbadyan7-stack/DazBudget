@@ -2,6 +2,7 @@ export type PageId =
   | 'dashboard'
   | 'expenses'
   | 'income'
+  | 'goals'
   | 'installments'
   | 'subscriptions'
   | 'categories'
@@ -19,6 +20,24 @@ export interface Transaction {
   description: string;
   createdAt: string;
   sourceRef?: string; // e.g. installment payment or subscription payment reference
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  targetDate?: string; // YYYY-MM-DD
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface SavingsContribution {
+  id: string;
+  goalId: string;
+  goalName?: string; // preserved snapshot for read-only history if goal is later deleted
+  amount: number; // positive = set aside (deducted from balance), negative = taken back (returned to balance)
+  date: string; // YYYY-MM-DD
+  createdAt: string;
 }
 
 export interface Category {
@@ -71,6 +90,8 @@ export interface AppState {
   categories: Category[];
   installments: Installment[];
   subscriptions: Subscription[];
+  goals: SavingsGoal[];
+  savingsContributions: SavingsContribution[];
   settings: AppSettings;
 }
 

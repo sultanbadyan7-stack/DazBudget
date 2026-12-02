@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { AppState, PageId, ThemeMode } from '../../types';
+import { AppState, PageId, SavingsContribution, ThemeMode, Transaction } from '../../types';
 import {
   daysBetweenISO,
   formatAmountPlain,
@@ -11,6 +11,12 @@ import {
   getPreviousMonthKeys,
   getTodayISO,
 } from '../../utils/formatters';
+import {
+  computeStateAvailableBalance,
+  getContributionLabel,
+  getTotalSavedInGoals,
+  sortGoalsForDisplay,
+} from '../../utils/savings';
 import { AmountText } from '../ui/AmountText';
 import { Badge } from '../ui/Badge';
 import { BarChartCard, PieChartCard } from '../ui/Charts';
@@ -23,6 +29,7 @@ interface DashboardPageProps {
   onChangeMonth?: (monthKey: string) => void;
   onNavigate?: (page: PageId) => void;
   onQuickAdd?: () => void;
+  onCreateGoal?: () => void;
   theme?: ThemeMode;
   onToggleTheme?: () => void;
 }
@@ -33,6 +40,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onChangeMonth,
   onNavigate,
   onQuickAdd,
+  onCreateGoal,
   theme = 'light',
   onToggleTheme,
 }) => {
@@ -87,15 +95,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return items.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5);
   }, [state.installments, state.subscriptions, todayISO]);
 
-  const totalOverallBalance = useMemo(() => {
-    const totalIn = state.transactions
-      .filter((tx) => tx.type === 'income')
-      .reduce((s, tx) => s + tx.amount, 0);
-    const totalOut = state.transactions
-      .filter((tx) => tx.type === 'expense')
-      .reduce((s, tx) => s + tx.amount, 0);
-    return totalIn - totalOut;
-  }, [state.transactions]);
+  const availableBalance = useMemo(
+    () => computeStateAvailableBalance(state),
+    [state]
+  );
+
+  const totalSavedInGoals = useMemo(
+    () => getTotalSavedInGoals(state.goals ?? [], state.savingsContributions ?? []),
+    [state.goals, state.savingsContributions]
+  );
 
   const monthTransactions = useMemo(
     () => state.transactions.filter((tx) => getMonthKey(tx.date) === selectedMonth),
@@ -117,8 +125,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         .reduce((sum, tx) => sum + tx.amount, 0),
     [monthTransactions]
   );
-
-  const monthBalance = monthIncome - monthExpenses;
   const consumptionRatio =
     monthIncome > 0
       ? Math.min(100, Math.round((monthExpenses / monthIncome) * 100))
@@ -172,14 +178,40 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }, [selectedMonth, state.transactions]);
 
   const recentFive = useMemo(() => {
-    return [...state.transactions]
+    type RecentItem =
+      | { kind: 'tx'; id: string; date: string; createdAt: string; tx: Transaction }
+      | { kind: 'savings'; id: string; date: string; createdAt: string; contribution: SavingsContribution };
+
+    const txItems: RecentItem[] = state.transactions.map((tx) => ({
+      kind: 'tx',
+      id: `tx_${tx.id}`,
+      date: tx.date,
+      createdAt: tx.createdAt,
+      tx,
+    }));
+
+    const savingsItems: RecentItem[] = (state.savingsContributions ?? []).map((contribution) => ({
+      kind: 'savings',
+      id: `sav_${contribution.id}`,
+      date: contribution.date,
+      createdAt: contribution.createdAt,
+      contribution,
+    }));
+
+    return [...txItems, ...savingsItems]
       .sort((a, b) => {
         const cmp = b.date.localeCompare(a.date);
         if (cmp !== 0) return cmp;
         return b.createdAt.localeCompare(a.createdAt);
       })
       .slice(0, 5);
-  }, [state.transactions]);
+  }, [state.transactions, state.savingsContributions]);
+
+  const activeGoals = useMemo(() => {
+    return sortGoalsForDisplay(state.goals ?? [], state.savingsContributions ?? [])
+      .filter((item) => !item.completed)
+      .slice(0, 3);
+  }, [state.goals, state.savingsContributions]);
 
   const getCategoryName = (catId: string) =>
     state.categories.find((c) => c.id === catId)?.name ?? 'أخرى';
@@ -232,14 +264,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* 2) Four Simple Stat Cards: 4 per row desktop, 2x2 tablet & mobile */}
       <section aria-label="الملخص المالي" className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
-        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-text-secondary truncate">الرصيد الحالي</span>
-            <IconChip name="card-balance" tone="primary" />
+        <div className="min-w-0 bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-text-secondary truncate">الرصيد المتاح</span>
+              <IconChip name="card-balance" tone="primary" />
+            </div>
+            <p
+              title="بعد خصم ما ادخرته للأهداف"
+              className="text-[13px] text-text-secondary truncate mt-1"
+            >
+              بعد خصم ما ادخرته للأهداف
+            </p>
           </div>
           <div className="mt-3">
             <AmountText
-              value={totalOverallBalance}
+              value={availableBalance}
               currency={state.settings.currency}
               tone="neutral"
               animateOnce
@@ -248,10 +288,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-text-secondary truncate">الدخل</span>
-            <IconChip name="card-income" tone="income" />
+        <div className="min-w-0 bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-primary shrink-0" />
+                <span className="text-[13px] font-medium text-text-secondary truncate">المدخر</span>
+              </span>
+              <IconChip name="card-saved" tone="primary" />
+            </div>
+            <p
+              title="في أهداف الادخار"
+              className="text-[13px] text-text-secondary truncate mt-1"
+            >
+              في أهداف الادخار
+            </p>
+          </div>
+          <div className="mt-3">
+            <AmountText
+              value={totalSavedInGoals}
+              currency={state.settings.currency}
+              tone="neutral"
+              animateOnce
+              className="text-[22px] sm:text-[28px] md:text-[30px] font-bold leading-[1.2]"
+            />
+          </div>
+        </div>
+
+        <div className="min-w-0 bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-text-secondary truncate">الدخل</span>
+              <IconChip name="card-income" tone="income" />
+            </div>
+            <p
+              title="هذا الشهر"
+              className="text-[13px] text-text-secondary truncate mt-1"
+            >
+              هذا الشهر
+            </p>
           </div>
           <div className="mt-3">
             <AmountText
@@ -264,30 +339,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-text-secondary truncate">المصاريف</span>
-            <IconChip name="card-expenses" tone="expense" />
+        <div className="min-w-0 bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-text-secondary truncate">المصاريف</span>
+              <IconChip name="card-expenses" tone="expense" />
+            </div>
+            <p
+              title="هذا الشهر"
+              className="text-[13px] text-text-secondary truncate mt-1"
+            >
+              هذا الشهر
+            </p>
           </div>
           <div className="mt-3">
             <AmountText
               value={monthExpenses}
-              currency={state.settings.currency}
-              tone="neutral"
-              animateOnce
-              className="text-[22px] sm:text-[28px] md:text-[30px] font-bold leading-[1.2]"
-            />
-          </div>
-        </div>
-
-        <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none card-hover-lift">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-text-secondary truncate">المتبقي</span>
-            <IconChip name="card-remaining" tone="warning" />
-          </div>
-          <div className="mt-3">
-            <AmountText
-              value={monthBalance}
               currency={state.settings.currency}
               tone="neutral"
               animateOnce
@@ -382,59 +449,120 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {recentFive.map((tx) => (
-                    <tr
-                      key={tx.id}
-                      className="h-[56px] border-b border-border/60 last:border-b-0 text-[15px] hover:bg-background/60 transition-colors"
-                    >
-                      <td className="px-4 text-text-secondary tabular-nums whitespace-nowrap">
-                        {formatDate(tx.date, state.settings.dateFormat, { dropCurrentYear: true })}
-                      </td>
-                      <td className="px-4 text-text max-w-[260px] truncate">
-                        {tx.description || '—'}
-                      </td>
-                      <td className="px-4 whitespace-nowrap">
-                        <Badge tone="neutral">{getCategoryName(tx.categoryId)}</Badge>
-                      </td>
-                      <td className="px-4 whitespace-nowrap">
-                        <AmountText
-                          value={tx.type === 'expense' ? -tx.amount : tx.amount}
-                          currency={state.settings.currency}
-                          tone={tx.type}
-                          forceSign
-                          className="text-[15px]"
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {recentFive.map((item) => {
+                    if (item.kind === 'savings') {
+                      const c = item.contribution;
+                      return (
+                        <tr
+                          key={item.id}
+                          className="h-[56px] border-b border-border/60 last:border-b-0 text-[15px] hover:bg-background/60 transition-colors"
+                        >
+                          <td className="px-4 text-text-secondary tabular-nums whitespace-nowrap">
+                            {formatDate(c.date, state.settings.dateFormat, { dropCurrentYear: true })}
+                          </td>
+                          <td className="px-4 text-text max-w-[260px] truncate">
+                            {getContributionLabel(c, state.goals ?? [])}
+                          </td>
+                          <td className="px-4 whitespace-nowrap">
+                            <Badge tone="primary">ادخار</Badge>
+                          </td>
+                          <td className="px-4 whitespace-nowrap">
+                            <AmountText
+                              value={c.amount >= 0 ? -c.amount : Math.abs(c.amount)}
+                              currency={state.settings.currency}
+                              tone="primary"
+                              forceSign
+                              className="text-[15px]"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    const tx = item.tx;
+                    return (
+                      <tr
+                        key={item.id}
+                        className="h-[56px] border-b border-border/60 last:border-b-0 text-[15px] hover:bg-background/60 transition-colors"
+                      >
+                        <td className="px-4 text-text-secondary tabular-nums whitespace-nowrap">
+                          {formatDate(tx.date, state.settings.dateFormat, { dropCurrentYear: true })}
+                        </td>
+                        <td className="px-4 text-text max-w-[260px] truncate">
+                          {tx.description || '—'}
+                        </td>
+                        <td className="px-4 whitespace-nowrap">
+                          <Badge tone="neutral">{getCategoryName(tx.categoryId)}</Badge>
+                        </td>
+                        <td className="px-4 whitespace-nowrap">
+                          <AmountText
+                            value={tx.type === 'expense' ? -tx.amount : tx.amount}
+                            currency={state.settings.currency}
+                            tone={tx.type}
+                            forceSign
+                            className="text-[15px]"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile Compact Cards */}
             <div className="md:hidden divide-y divide-border/70 mt-2">
-              {recentFive.map((tx) => (
-                <div key={tx.id} className="min-h-[72px] py-3 flex flex-col justify-center gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[15px] font-medium text-text truncate">
-                      {tx.description || getCategoryName(tx.categoryId)}
-                    </span>
-                    <AmountText
-                      value={tx.type === 'expense' ? -tx.amount : tx.amount}
-                      currency={state.settings.currency}
-                      tone={tx.type}
-                      forceSign
-                      className="text-[15px] shrink-0"
-                    />
+              {recentFive.map((item) => {
+                if (item.kind === 'savings') {
+                  const c = item.contribution;
+                  return (
+                    <div key={item.id} className="min-h-[72px] py-3 flex flex-col justify-center gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[15px] font-medium text-text truncate">
+                          {getContributionLabel(c, state.goals ?? [])}
+                        </span>
+                        <AmountText
+                          value={c.amount >= 0 ? -c.amount : Math.abs(c.amount)}
+                          currency={state.settings.currency}
+                          tone="primary"
+                          forceSign
+                          className="text-[15px] shrink-0"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[13px] text-text-secondary">
+                        <span>ادخار</span>
+                        <span className="tabular-nums">
+                          {formatDate(c.date, state.settings.dateFormat, { dropCurrentYear: true })}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const tx = item.tx;
+                return (
+                  <div key={item.id} className="min-h-[72px] py-3 flex flex-col justify-center gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[15px] font-medium text-text truncate">
+                        {tx.description || getCategoryName(tx.categoryId)}
+                      </span>
+                      <AmountText
+                        value={tx.type === 'expense' ? -tx.amount : tx.amount}
+                        currency={state.settings.currency}
+                        tone={tx.type}
+                        forceSign
+                        className="text-[15px] shrink-0"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[13px] text-text-secondary">
+                      <span>{getCategoryName(tx.categoryId)}</span>
+                      <span className="tabular-nums">
+                        {formatDate(tx.date, state.settings.dateFormat, { dropCurrentYear: true })}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[13px] text-text-secondary">
-                    <span>{getCategoryName(tx.categoryId)}</span>
-                    <span className="tabular-nums">
-                      {formatDate(tx.date, state.settings.dateFormat, { dropCurrentYear: true })}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}
@@ -485,6 +613,81 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               );
             })}
           </ul>
+        )}
+      </section>
+
+      {/* 7) Goals Progress */}
+      <section
+        aria-label="تقدم الأهداف"
+        className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none"
+      >
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-border">
+          <h2 className="text-[18px] font-semibold text-text leading-[1.4]">تقدم الأهداف</h2>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('goals')}
+              className="min-h-[44px] px-3 py-1.5 text-[15px] font-medium text-primary-strong hover:bg-primary-soft rounded-full transition-colors whitespace-nowrap"
+            >
+              عرض الكل
+            </button>
+          )}
+        </div>
+
+        {activeGoals.length === 0 ? (
+          <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
+            <p className="text-[15px] text-text-secondary">
+              {(state.goals ?? []).length === 0
+                ? 'لم تنشئ أي هدف ادخاري بعد.'
+                : 'جميع أهدافك الحالية مكتملة.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => (onCreateGoal ? onCreateGoal() : onNavigate?.('goals'))}
+              className="min-h-[44px] px-5 py-2 text-[15px] font-medium text-primary-strong bg-transparent border border-primary-strong rounded-full hover:bg-primary-soft active:scale-[0.98] transition-all whitespace-nowrap"
+            >
+              أنشئ هدفاً
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/70 mt-2">
+            {activeGoals.map(({ goal, savedAmount, pct }) => (
+              <div key={goal.id} className="py-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <IconChip name="goal-default" tone="primary" />
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-text truncate">{goal.name}</p>
+                      <div className="flex flex-wrap items-baseline gap-1 text-[13px] text-text-secondary mt-0.5">
+                        <AmountText
+                          value={savedAmount}
+                          currency={state.settings.currency}
+                          tone="primary"
+                          className="text-[13px]"
+                        />
+                        <span>من</span>
+                        <AmountText
+                          value={goal.targetAmount}
+                          currency={state.settings.currency}
+                          tone="neutral"
+                          className="text-[13px]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[16px] font-bold text-primary-strong tabular-nums num-ltr shrink-0">
+                    {formatPercentage(pct, 0)}
+                  </span>
+                </div>
+                <div className="w-full h-2.5 bg-background border border-border rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-primary rounded-full transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </section>
     </div>

@@ -18,6 +18,8 @@ function createEmptyState(): AppState {
     categories: [...DEFAULT_CATEGORIES],
     installments: [],
     subscriptions: [],
+    goals: [],
+    savingsContributions: [],
     settings: {
       currency: 'SAR',
       dateFormat: 'D MMMM YYYY',
@@ -87,6 +89,10 @@ export function loadStateFromStorage(): StorageLoadResult {
         categories: mergedCategories,
         installments: parsed.installments,
         subscriptions: parsed.subscriptions,
+        goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+        savingsContributions: Array.isArray(parsed.savingsContributions)
+          ? parsed.savingsContributions
+          : [],
         settings: {
           currency: parsed.settings.currency || 'SAR',
           dateFormat: parsed.settings.dateFormat || 'D MMMM YYYY',

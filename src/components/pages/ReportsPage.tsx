@@ -108,17 +108,44 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     });
   }, [monthKeysInRange, filtered]);
 
+  const lineMonthKeys = useMemo(() => {
+    const keys = new Set<string>(monthKeysInRange);
+    if (!categoryId && dataType === 'both') {
+      for (const c of state.savingsContributions ?? []) {
+        if (fromDate && c.date < fromDate) continue;
+        if (toDate && c.date > toDate) continue;
+        keys.add(getMonthKey(c.date));
+      }
+    }
+    return Array.from(keys).sort((a, b) => a.localeCompare(b));
+  }, [monthKeysInRange, state.savingsContributions, fromDate, toDate, categoryId, dataType]);
+
   const lineData = useMemo(() => {
+    const contribByMonth = new Map<string, number>();
+    if (!categoryId && dataType === 'both') {
+      for (const c of state.savingsContributions ?? []) {
+        if (fromDate && c.date < fromDate) continue;
+        if (toDate && c.date > toDate) continue;
+        const mKey = getMonthKey(c.date);
+        contribByMonth.set(mKey, (contribByMonth.get(mKey) ?? 0) + c.amount);
+      }
+    }
+
+    const barByMonth = new Map(barData.map((m) => [m.monthKey, m]));
     let runningBalance = 0;
-    return barData.map((m) => {
-      runningBalance += m.income - m.expense;
+    return lineMonthKeys.map((key) => {
+      const m = barByMonth.get(key);
+      const income = m?.income ?? 0;
+      const expense = m?.expense ?? 0;
+      const netSavingsOut = contribByMonth.get(key) ?? 0;
+      runningBalance += income - expense - netSavingsOut;
       return {
-        monthKey: m.monthKey,
-        label: m.label,
-        balance: runningBalance,
+        monthKey: key,
+        label: m?.label ?? formatMonthLabel(key),
+        balance: Math.round(runningBalance * 100) / 100,
       };
     });
-  }, [barData]);
+  }, [lineMonthKeys, barData, state.savingsContributions, fromDate, toDate, categoryId, dataType]);
 
   const dataTypeLabel =
     dataType === 'both' ? 'مصاريف ودخل' : dataType === 'expense' ? 'مصاريف فقط' : 'دخل فقط';
@@ -364,7 +391,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             <div className="bg-card border border-border rounded-[16px] p-4 md:p-6 shadow-[0_1px_2px_rgba(31,42,46,0.06)] dark:shadow-none">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-medium text-text-secondary">
-                  صافي الادخار ({filtered.length} عملية)
+                  صافي الرصيد ({filtered.length} عملية)
                 </span>
                 <IconChip name="card-balance" tone="primary" />
               </div>

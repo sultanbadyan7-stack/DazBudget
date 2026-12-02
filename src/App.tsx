@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CategoryModal } from './components/forms/CategoryModal';
+import { ConfirmDeleteGoalModal } from './components/forms/ConfirmDeleteGoalModal';
+import { GoalContributionModal } from './components/forms/GoalContributionModal';
+import { GoalModal } from './components/forms/GoalModal';
 import { InstallmentModal } from './components/forms/InstallmentModal';
 import { SubscriptionModal } from './components/forms/SubscriptionModal';
 import { TransactionModal } from './components/forms/TransactionModal';
 import { CategoriesPage } from './components/pages/CategoriesPage';
 import { DashboardPage } from './components/pages/DashboardPage';
+import { GoalsPage } from './components/pages/GoalsPage';
 import { InstallmentsPage } from './components/pages/InstallmentsPage';
 import { ReportsPage } from './components/pages/ReportsPage';
 import { SettingsPage } from './components/pages/SettingsPage';
@@ -22,6 +26,8 @@ import {
   Category,
   Installment,
   PageId,
+  SavingsContribution,
+  SavingsGoal,
   Subscription,
   SubscriptionStatus,
   ThemeMode,
@@ -35,6 +41,7 @@ import {
   getMonthKey,
   getTodayISO,
 } from './utils/formatters';
+import { computeStateAvailableBalance, getGoalSavedAmount } from './utils/savings';
 import { loadStateFromStorage, saveStateToStorage } from './utils/storage';
 
 const SIDEBAR_STORAGE_KEY = 'budget_sidebar_collapsed_v1';
@@ -43,6 +50,7 @@ const NAV_ITEMS: { id: PageId; label: string }[] = [
   { id: 'dashboard', label: 'لوحة المعلومات' },
   { id: 'expenses', label: 'المصاريف' },
   { id: 'income', label: 'الدخل' },
+  { id: 'goals', label: 'الادخار والأهداف' },
   { id: 'installments', label: 'الأقساط' },
   { id: 'subscriptions', label: 'الاشتراكات' },
   { id: 'categories', label: 'التصنيفات' },
@@ -110,6 +118,16 @@ export default function App() {
 
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
+  // Savings & Goals modals + celebration state
+  const [goalModal, setGoalModal] = useState<{
+    open: boolean;
+    editing: SavingsGoal | null;
+  }>({ open: false, editing: null });
+  const [contribGoal, setContribGoal] = useState<SavingsGoal | null>(null);
+  const [deleteGoalTarget, setDeleteGoalTarget] = useState<SavingsGoal | null>(null);
+  const [justCompletedGoalId, setJustCompletedGoalId] = useState<string | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
+
   const loadData = useCallback(() => {
     setIsLoading(true);
     const res = loadStateFromStorage();
@@ -128,6 +146,9 @@ export default function App() {
     return () => {
       timersMap.forEach((timerId) => window.clearTimeout(timerId));
       timersMap.clear();
+      if (celebrationTimerRef.current) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
     };
   }, [loadData]);
 
@@ -533,6 +554,194 @@ export default function App() {
     }));
   };
 
+  const triggerGoalCelebration = useCallback((goalId: string) => {
+    if (celebrationTimerRef.current) {
+      window.clearTimeout(celebrationTimerRef.current);
+    }
+    setJustCompletedGoalId(goalId);
+    celebrationTimerRef.current = window.setTimeout(() => {
+      setJustCompletedGoalId(null);
+    }, 1500);
+  }, []);
+
+  const handleSaveGoal = (data: {
+    id?: string;
+    name: string;
+    targetAmount: number;
+    targetDate?: string;
+    startingAmount?: number;
+  }) => {
+    const todayISO = getTodayISO();
+    const nowISO = new Date().toISOString();
+    let celebratedId: string | null = null;
+
+    commitState(
+      (prev) => {
+        const contributions = prev.savingsContributions ?? [];
+        const goals = prev.goals ?? [];
+
+        if (data.id) {
+          const updatedGoals = goals.map((g) => {
+            if (g.id !== data.id) return g;
+            const saved = getGoalSavedAmount(g.id, contributions);
+            const wasCompleted = Boolean(g.completedAt) || saved >= g.targetAmount;
+            const isNowCompleted = saved >= data.targetAmount && data.targetAmount > 0;
+            if (!wasCompleted && isNowCompleted) {
+              celebratedId = g.id;
+            }
+            return {
+              ...g,
+              name: data.name,
+              targetAmount: data.targetAmount,
+              targetDate: data.targetDate,
+              completedAt: isNowCompleted ? (g.completedAt ?? todayISO) : undefined,
+            };
+          });
+          return {
+            ...prev,
+            goals: updatedGoals,
+          };
+        }
+
+        const newGoalId = generateId('goal');
+        const startingAmount = data.startingAmount && data.startingAmount > 0 ? data.startingAmount : 0;
+        const isCompletedOnCreate = startingAmount >= data.targetAmount && data.targetAmount > 0;
+        if (isCompletedOnCreate) {
+          celebratedId = newGoalId;
+        }
+
+        const createdGoal: SavingsGoal = {
+          id: newGoalId,
+          name: data.name,
+          targetAmount: data.targetAmount,
+          targetDate: data.targetDate,
+          createdAt: nowISO,
+          completedAt: isCompletedOnCreate ? todayISO : undefined,
+        };
+
+        const nextContributions =
+          startingAmount > 0
+            ? [
+                {
+                  id: generateId('sav'),
+                  goalId: newGoalId,
+                  goalName: data.name,
+                  amount: startingAmount,
+                  date: todayISO,
+                  createdAt: nowISO,
+                },
+                ...contributions,
+              ]
+            : contributions;
+
+        return {
+          ...prev,
+          goals: [createdGoal, ...goals],
+          savingsContributions: nextContributions,
+        };
+      },
+      data.id ? 'تم تحديث الهدف' : 'تم إنشاء الهدف'
+    );
+
+    if (celebratedId) {
+      triggerGoalCelebration(celebratedId);
+    }
+    setGoalModal({ open: false, editing: null });
+  };
+
+  const handleSubmitGoalContribution = (data: {
+    goalId: string;
+    mode: 'add' | 'withdraw';
+    amount: number;
+  }) => {
+    const todayISO = getTodayISO();
+    const nowISO = new Date().toISOString();
+    let celebratedId: string | null = null;
+
+    commitState(
+      (prev) => {
+        const goals = prev.goals ?? [];
+        const contributions = prev.savingsContributions ?? [];
+        const targetGoal = goals.find((g) => g.id === data.goalId);
+        if (!targetGoal) return prev;
+
+        const signedAmount = data.mode === 'add' ? data.amount : -data.amount;
+        const prevSaved = getGoalSavedAmount(data.goalId, contributions);
+        const wasCompleted = Boolean(targetGoal.completedAt) || prevSaved >= targetGoal.targetAmount;
+        const nextSaved = Math.max(0, Math.round((prevSaved + signedAmount) * 100) / 100);
+        const isNowCompleted = nextSaved >= targetGoal.targetAmount && targetGoal.targetAmount > 0;
+
+        if (!wasCompleted && isNowCompleted) {
+          celebratedId = targetGoal.id;
+        }
+
+        const newContribution: SavingsContribution = {
+          id: generateId('sav'),
+          goalId: data.goalId,
+          goalName: targetGoal.name,
+          amount: signedAmount,
+          date: todayISO,
+          createdAt: nowISO,
+        };
+
+        return {
+          ...prev,
+          goals: goals.map((g) =>
+            g.id === data.goalId
+              ? {
+                  ...g,
+                  completedAt: isNowCompleted ? (g.completedAt ?? todayISO) : undefined,
+                }
+              : g
+          ),
+          savingsContributions: [newContribution, ...contributions],
+        };
+      },
+      data.mode === 'add' ? 'تمت إضافة المبلغ إلى الهدف' : 'تم سحب المبلغ إلى رصيدك'
+    );
+
+    if (celebratedId) {
+      triggerGoalCelebration(celebratedId);
+    }
+    setContribGoal(null);
+  };
+
+  const handleConfirmDeleteGoal = (restoreToBalance: boolean) => {
+    if (!deleteGoalTarget) return;
+    const goal = deleteGoalTarget;
+    const todayISO = getTodayISO();
+    const nowISO = new Date().toISOString();
+
+    commitState((prev) => {
+      const goals = prev.goals ?? [];
+      const contributions = prev.savingsContributions ?? [];
+      const savedAmount = getGoalSavedAmount(goal.id, contributions);
+
+      const nextContributions =
+        restoreToBalance && savedAmount > 0
+          ? [
+              {
+                id: generateId('sav'),
+                goalId: goal.id,
+                goalName: goal.name,
+                amount: -savedAmount,
+                date: todayISO,
+                createdAt: nowISO,
+              },
+              ...contributions,
+            ]
+          : contributions;
+
+      return {
+        ...prev,
+        goals: goals.filter((g) => g.id !== goal.id),
+        savingsContributions: nextContributions,
+      };
+    }, 'تم حذف الهدف');
+
+    setDeleteGoalTarget(null);
+  };
+
   const getDeleteDialogInfo = (): { name: string; extra?: string } => {
     if (!deleteTarget) return { name: '' };
     if (deleteTarget.kind === 'transaction') {
@@ -758,6 +967,7 @@ export default function App() {
                         onChangeMonth={setSelectedMonth}
                         onNavigate={navigateTo}
                         onQuickAdd={() => setTxModal({ open: true, type: 'expense', editing: null })}
+                        onCreateGoal={() => setGoalModal({ open: true, editing: null })}
                         theme={currentTheme}
                         onToggleTheme={handleToggleTheme}
                       />
@@ -788,6 +998,23 @@ export default function App() {
                         onAdd={() => setTxModal({ open: true, type: 'income', editing: null })}
                         onEdit={(item) => setTxModal({ open: true, type: 'income', editing: item })}
                         onDelete={(item) => setDeleteTarget({ kind: 'transaction', item })}
+                        theme={currentTheme}
+                        onToggleTheme={handleToggleTheme}
+                      />
+                    )}
+
+                    {activePage === 'goals' && (
+                      <GoalsPage
+                        goals={appState.goals ?? []}
+                        contributions={appState.savingsContributions ?? []}
+                        availableBalance={computeStateAvailableBalance(appState)}
+                        currency={appState.settings.currency}
+                        dateFormat={appState.settings.dateFormat}
+                        justCompletedGoalId={justCompletedGoalId}
+                        onCreateGoal={() => setGoalModal({ open: true, editing: null })}
+                        onEditGoal={(goal) => setGoalModal({ open: true, editing: goal })}
+                        onDeleteGoal={(goal) => setDeleteGoalTarget(goal)}
+                        onContribute={(goal) => setContribGoal(goal)}
                         theme={currentTheme}
                         onToggleTheme={handleToggleTheme}
                       />
@@ -905,7 +1132,7 @@ export default function App() {
           onClick={() => setMobileMoreOpen(true)}
           aria-expanded={mobileMoreOpen}
           className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[12px] whitespace-nowrap transition-colors ${
-            ['income', 'installments', 'subscriptions', 'settings'].includes(activePage)
+            ['income', 'goals', 'installments', 'subscriptions', 'settings'].includes(activePage)
               ? 'text-primary-strong font-semibold'
               : 'text-text-secondary font-normal'
           }`}
@@ -914,7 +1141,7 @@ export default function App() {
             name="menu-more"
             size={24}
             tone={
-              ['income', 'installments', 'subscriptions', 'settings'].includes(activePage)
+              ['income', 'goals', 'installments', 'subscriptions', 'settings'].includes(activePage)
                 ? 'primary'
                 : 'neutral'
             }
@@ -952,6 +1179,7 @@ export default function App() {
               {(
                 [
                   { id: 'income', label: 'الدخل' },
+                  { id: 'goals', label: 'الادخار والأهداف' },
                   { id: 'installments', label: 'الأقساط' },
                   { id: 'subscriptions', label: 'الاشتراكات' },
                   { id: 'settings', label: 'الإعدادات' },
@@ -1033,6 +1261,42 @@ export default function App() {
             extraMessage={deleteDialogInfo.extra}
             onCancel={() => setDeleteTarget(null)}
             onConfirm={handleConfirmDelete}
+          />
+
+          <GoalModal
+            isOpen={goalModal.open}
+            editingItem={goalModal.editing}
+            availableBalance={computeStateAvailableBalance(appState)}
+            currency={appState.settings.currency}
+            onClose={() => setGoalModal({ open: false, editing: null })}
+            onSave={handleSaveGoal}
+          />
+
+          <GoalContributionModal
+            isOpen={Boolean(contribGoal)}
+            goal={contribGoal}
+            savedAmount={
+              contribGoal
+                ? getGoalSavedAmount(contribGoal.id, appState.savingsContributions ?? [])
+                : 0
+            }
+            availableBalance={computeStateAvailableBalance(appState)}
+            currency={appState.settings.currency}
+            onClose={() => setContribGoal(null)}
+            onSubmit={handleSubmitGoalContribution}
+          />
+
+          <ConfirmDeleteGoalModal
+            isOpen={Boolean(deleteGoalTarget)}
+            goal={deleteGoalTarget}
+            savedAmount={
+              deleteGoalTarget
+                ? getGoalSavedAmount(deleteGoalTarget.id, appState.savingsContributions ?? [])
+                : 0
+            }
+            currency={appState.settings.currency}
+            onCancel={() => setDeleteGoalTarget(null)}
+            onConfirm={handleConfirmDeleteGoal}
           />
         </>
       )}

@@ -5,7 +5,7 @@ import { formatAmountParts } from '../../utils/formatters';
 interface AmountTextProps {
   value: number;
   currency: CurrencyCode;
-  tone?: 'income' | 'expense' | 'neutral' | 'auto';
+  tone?: 'income' | 'expense' | 'neutral' | 'auto' | 'primary';
   forceSign?: boolean;
   animateOnce?: boolean;
   className?: string;
@@ -65,6 +65,8 @@ export const AmountText: React.FC<AmountTextProps> = ({
     colorClass = 'text-income-text';
   } else if (tone === 'expense') {
     colorClass = 'text-expense-text';
+  } else if (tone === 'primary') {
+    colorClass = 'text-primary-strong';
   } else if (tone === 'auto') {
     colorClass = value < 0 ? 'text-expense-text' : 'text-text';
   }

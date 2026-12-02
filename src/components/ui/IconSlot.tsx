@@ -29,7 +29,6 @@ import {
   PanelRightOpen,
   Pencil,
   PieChart,
-  PiggyBank,
   Plus,
   Printer,
   Receipt,
@@ -46,6 +45,7 @@ import {
   TrendingUp,
   TriangleAlert,
   UtensilsCrossed,
+  Vault,
   Wallet,
   WifiOff,
   X,
@@ -130,9 +130,9 @@ export const categoryIcons: Record<string, LucideIcon> = {
   ملابس: ShoppingBag,
   shopping: ShoppingBag,
 
-  ادخار: PiggyBank,
-  توفير: PiggyBank,
-  savings: PiggyBank,
+  ادخار: Vault,
+  توفير: Vault,
+  savings: Vault,
 
   راتب: Banknote,
   دخل: Banknote,
@@ -159,7 +159,8 @@ const ICON_SLOTS: Record<string, LucideIcon> = {
   'nav-installments': CalendarClock,
   'nav-subscriptions': Receipt,
   'nav-income': HandCoins,
-  'nav-savings': PiggyBank,
+  'nav-savings': Vault,
+  'nav-goals': Vault,
   'nav-budget': Wallet,
   'nav-categories': Tag,
   'nav-reports': ChartColumn,
@@ -186,6 +187,7 @@ const ICON_SLOTS: Record<string, LucideIcon> = {
 
   // Stat cards & items
   'card-balance': Wallet,
+  'card-saved': Vault,
   'card-income': TrendingUp,
   'card-expenses': TrendingDown,
   'card-remaining': Coins,
